@@ -97,7 +97,8 @@ def fetch_chart(symbol, rng="2y", interval="1d"):
 
 
 def fetch_summary(symbol):
-    mods = "price,summaryDetail,summaryProfile,financialData,defaultKeyStatistics"
+    mods = ("price,summaryDetail,summaryProfile,financialData,defaultKeyStatistics,"
+            "calendarEvents")
     for attempt in range(3):
         crumb = get_crumb()
         if not crumb:
@@ -649,6 +650,51 @@ def make_hist(res, digits=2):
     return out
 
 
+def fundamentals_block(summary):
+    """기업 실적 펀더멘털 — 매출 성장률·영업이익률·PER.
+
+    국장 중소형주 등 집계가 없는 종목은 값이 None으로 남고 available=False.
+    """
+    fd = summary.get("financialData") or {}
+    ks = summary.get("defaultKeyStatistics") or {}
+    sd = summary.get("summaryDetail") or {}
+    out = {
+        "revenue_growth": num(fd.get("revenueGrowth"), 4),
+        "earnings_growth": num(fd.get("earningsGrowth"), 4),
+        "operating_margins": num(fd.get("operatingMargins"), 4),
+        "gross_margins": num(fd.get("grossMargins"), 4),
+        "profit_margins": num(fd.get("profitMargins"), 4),
+        "roe": num(fd.get("returnOnEquity"), 4),
+        "pe_trailing": num(sd.get("trailingPE")) or num(ks.get("trailingPE")),
+        "pe_forward": num(ks.get("forwardPE")),
+    }
+    out["available"] = any(out.get(k) is not None for k in
+                            ("revenue_growth", "operating_margins",
+                             "pe_trailing", "pe_forward"))
+    return out
+
+
+def earnings_block(summary):
+    """다음 실적 발표일 — calendarEvents.earnings.earningsDate (YYYY-MM-DD)."""
+    cal = ((summary.get("calendarEvents") or {}).get("earnings")) or {}
+    date = None
+    for d in (cal.get("earningsDate") or []):
+        if isinstance(d, dict):
+            date = d.get("fmt")
+            if not date and d.get("raw"):
+                try:
+                    date = datetime.fromtimestamp(d["raw"], timezone.utc).strftime("%Y-%m-%d")
+                except Exception:  # noqa: BLE001
+                    date = None
+        if date:
+            break
+    if not date:
+        return {"available": False, "date": None, "is_estimate": None}
+    est = cal.get("isEarningsDateEstimate")
+    return {"available": True, "date": date,
+            "is_estimate": bool(raw(est)) if est is not None else None}
+
+
 def analyst_block(summary, price):
     fd = summary.get("financialData") or {}
     mean, high, low = num(fd.get("targetMeanPrice")), num(fd.get("targetHighPrice")), num(fd.get("targetLowPrice"))
@@ -659,14 +705,14 @@ def analyst_block(summary, price):
     if not mean and not high and not low:
         return {"available": False,
                 "note": "목표가 집계 없음 (차트·4중 필터 기준 확인)"}
-    mapping = {"strong_buy": "적극 매수", "buy": "매수", "hold": "보유",
+    mapping = {"strong_buy": "적극 매수", "buy": "매수", "hold": "중립",
                "underperform": "비중 축소", "sell": "매도"}
     if rec_key in mapping:
         key_kr = mapping[rec_key]
     elif rec_mean:
         key_kr = ("적극 매수" if rec_mean <= 1.5 else
                   "매수" if rec_mean <= 2.5 else
-                  "보유" if rec_mean <= 3.5 else "비중 축소")
+                  "중립" if rec_mean <= 3.5 else "비중 축소")
     else:
         key_kr = "목표가만 집계"
     upside = round((mean / price - 1) * 100, 1) if mean and price else None
@@ -748,6 +794,8 @@ def build_market(key, themes, symbols, digits):
             fm = formula_judge(d)
             gz, gz_reason = golden_zone(d)
             an = analyst_block(summary, d["price"])
+            fund = fundamentals_block(summary)
+            earn = earnings_block(summary)
 
             cur = "KRW" if sym.endswith((".KS", ".KQ")) else "USD"
             st = {
@@ -788,6 +836,9 @@ def build_market(key, themes, symbols, digits):
                 "filters": checks, "filter_count": passed,
                 "verdict": verdict, "tone": tone,
                 "analyst": an,
+                "fundamentals": fund,
+                "earnings": earn,
+                "pe_forward": fund["pe_forward"],
                 "guide": master_guide(d, d["price"], gz),
                 "market_cap": num(pmod.get("marketCap"), 0),
                 "pe": num(sd.get("trailingPE")),

@@ -266,6 +266,27 @@ h1,h2,h3,h4,p{margin:0}
 .gg.stop{background:#eef4ff} .gg.t1{background:#e9f7ef} .gg.t2{background:#e9f7ef}
 .notice{font-size:11.5px;color:#8a6d3b;background:#fff8e8;border-radius:10px;padding:9px 11px;margin-top:10px;line-height:1.5}
 
+/* ---------- 실적 · 애널리스트 · 실적일 (종목 상세) ---------- */
+.an-top{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-top:10px;background:#f8f9fb;border-radius:12px;padding:10px 12px}
+.an-top .k{font-size:10.5px;color:var(--ink3);font-weight:700}
+.an-top .v{font-size:19px;font-weight:800;letter-spacing:-.4px;line-height:1.25;font-variant-numeric:tabular-nums}
+.an-up{text-align:right}
+.an-up .v{font-size:19px;font-weight:800;letter-spacing:-.4px}
+.an-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+.trange{margin-top:11px}
+.tr-bar{position:relative;height:10px;border-radius:5px;background:#eef0f4;margin-top:6px}
+.tr-bar .tr-fill{position:absolute;top:0;bottom:0;border-radius:5px;background:linear-gradient(90deg,#dbeafe,#c7d2fe)}
+.tr-bar .tr-mean{position:absolute;top:-4px;width:3px;height:18px;border-radius:2px;background:#111827;transform:translateX(-1.5px)}
+.tr-bar .tr-cur{position:absolute;top:50%;width:11px;height:11px;box-sizing:border-box;border-radius:50%;background:#fff;border:3px solid var(--up);transform:translate(-50%,-50%)}
+.tr-lbl{display:flex;justify-content:space-between;gap:6px;font-size:10.5px;color:var(--ink3);margin-top:6px;font-variant-numeric:tabular-nums}
+.tr-lbl b{color:var(--ink);font-weight:800}
+.tr-key{display:flex;gap:10px;flex-wrap:wrap;font-size:9.5px;color:#9aa1ad;margin-top:5px}
+.tr-key span{display:inline-flex;align-items:center;gap:3px}
+.tr-key i{display:inline-block;flex:0 0 auto}
+.tr-key i.k-cur{width:8px;height:8px;border-radius:50%;border:2px solid var(--up);background:#fff}
+.tr-key i.k-mean{width:3px;height:10px;border-radius:2px;background:#111827}
+.tr-key i.k-range{width:12px;height:5px;border-radius:3px;background:linear-gradient(90deg,#dbeafe,#c7d2fe)}
+
 /* ---------- search ---------- */
 .overlay{position:fixed;inset:0;z-index:60;background:#fff;display:flex;flex-direction:column;max-width:560px;margin:0 auto}
 .overlay[hidden]{display:none}

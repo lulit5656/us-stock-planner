@@ -879,14 +879,140 @@
   }
 
   /* ---------------------------------------------------------------- stock */
+  /* 실적 펀더멘털 · 애널리스트 전망 · 다음 실적 카드 (종목 상세) */
+  function fundamentalsCard(s) {
+    const f = s.fundamentals || {};
+    const has = f.available && [f.revenue_growth, f.operating_margins, f.pe_trailing, f.pe_forward]
+      .some((v) => v != null);
+    let h = '<div class="card"><h3>📊 기업 실적 펀더멘털</h3>';
+    if (!has) {
+      return h + '<div class="notice" style="margin-top:8px">이 종목은 매출·이익·PER 집계가 없어요. ' +
+        '국장 중소형주는 실적 데이터가 비어 있는 경우가 많습니다 — 아래 차트와 4중 필터로만 판단하세요.</div></div>';
+    }
+    const rg = f.revenue_growth;
+    const om = f.operating_margins;
+    const rgTxt = rg == null ? '–' : (rg > 0 ? '+' : '') + (rg * 100).toFixed(1) + '%';
+    const omTxt = om == null ? '–' : (om * 100).toFixed(1) + '%';
+    const peTxt = f.pe_trailing == null ? '–' : f.pe_trailing.toFixed(1) + '배';
+    const pfTxt = f.pe_forward == null ? '–' : f.pe_forward.toFixed(1) + '배';
+    h += '<div class="fgrid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' +
+      '<div class="ag"><div class="k">매출 성장률 <span style="opacity:.7">(전년 동기)</span></div>' +
+        '<div class="v ' + (rg == null ? '' : pctCls(rg)) + '">' + rgTxt + '</div></div>' +
+      '<div class="ag"><div class="k">영업이익률</div>' +
+        '<div class="v ' + (om != null && om < 0 ? 'down' : '') + '">' + omTxt + '</div></div>' +
+      '<div class="ag"><div class="k">PER <span style="opacity:.7">(최근 실적)</span></div>' +
+        '<div class="v">' + peTxt + '</div></div>' +
+      '<div class="ag"><div class="k">PER <span style="opacity:.7">(올해 예상)</span></div>' +
+        '<div class="v">' + pfTxt + '</div></div>' +
+    '</div>' +
+    '<div class="hint" style="margin-top:9px;line-height:1.6">' +
+      '매출 성장률이 <b>플러스</b>면 파는데 늘고 있다는 뜻이고, <b>영업이익률</b>은 번 매출에서 남는 비율이에요. ' +
+      'PER은 이익 대비 주가 배수라 <b>같은 업종끼리</b> 비교해야 하고, 예상 PER이 최근 실적 PER보다 낮으면 ' +
+      '내년 이익이 늘어날 것으로 본다는 뜻입니다.' +
+    '</div></div>';
+    return h;
+  }
+
+  function analystCard(s) {
+    const an = s.analyst || {};
+    const cur = s.currency;
+    const rec = an.recommendation || '';
+    const recCls = /매수/.test(rec) ? 'buy' : (/매도|축소/.test(rec) ? 'avoid' : 'wait');
+    let h = '<div class="card"><h3>🏦 애널리스트 전망' +
+      (rec ? ' <span class="chip ' + recCls + '">' + esc(rec) + '</span>' : '') + '</h3>';
+    if (!an.available) {
+      return h + '<div class="notice" style="margin-top:8px"><div style="font-weight:800">' +
+        esc(an.note || '목표가 집계 없음') + '</div><div style="margin-top:4px">' +
+        '국장 중소형주는 증권사 목표가 집계가 없어요. 아래 차트의 200일선·골든존과 4중 필터로만 판단하세요.</div></div></div>';
+    }
+    const mean = an.mean;
+    const lo = an.low;
+    const hi = an.high;
+    let bar = '';
+    if (lo != null && hi != null && hi > lo) {
+      const price = s.price;
+      const min = Math.min(lo, price == null ? lo : price);
+      const max = Math.max(hi, price == null ? hi : price);
+      const pad = (max - min) * 0.08 || 1;
+      const a0 = min - pad;
+      const b0 = max + pad;
+      const at = (v) => (v == null ? null : clamp((v - a0) / (b0 - a0) * 100, 0, 100));
+      const pLo = at(lo);
+      const pHi = at(hi);
+      const pMean = at(mean);
+      const pCur = at(price);
+      bar = '<div class="trange">' +
+        '<div class="tr-bar">' +
+          '<span class="tr-fill" style="left:' + pLo + '%;right:' + (100 - pHi) + '%"></span>' +
+          (pMean != null ? '<span class="tr-mean" style="left:' + pMean + '%"></span>' : '') +
+          (pCur != null ? '<span class="tr-cur" style="left:' + pCur + '%"></span>' : '') +
+        '</div>' +
+        '<div class="tr-lbl"><span>최저 <b>' + money(lo, cur) + '</b></span>' +
+          (mean != null ? '<span>평균 <b>' + money(mean, cur) + '</b></span>' : '') +
+          '<span>최고 <b>' + money(hi, cur) + '</b></span></div>' +
+        '<div class="tr-key"><span><i class="k-range"></i>최저~최고 범위</span>' +
+          '<span><i class="k-mean"></i>평균 목표가</span>' +
+          '<span><i class="k-cur"></i>현재가</span></div>' +
+      '</div>';
+    }
+    h += '<div class="an-top">' +
+      '<div><div class="k">평균 목표가</div><div class="v">' + money(mean, cur) + '</div></div>' +
+      '<div class="an-up"><div class="v ' + pctCls(an.upside_pct) + '">' + pct(an.upside_pct) + '</div>' +
+        '<div class="k">현재가 대비 상승여력</div></div>' +
+    '</div>' + bar +
+    '<div class="an-meta">' +
+      (an.analysts ? '<span class="chip">👥 애널리스트 ' + an.analysts + '명</span>' : '') +
+      (an.recommendation_mean ? '<span class="chip">평균 점수 ' + an.recommendation_mean + '/5</span>' : '') +
+      (an.median != null ? '<span class="chip">중간값 ' + money(an.median, cur) + '</span>' : '') +
+    '</div>' +
+    '<div class="hint" style="margin-top:8px;line-height:1.6">' +
+      '목표가는 증권사 애널리스트가 12개월 뒤로 본 가격의 평균이에요. 점수는 <b>1점에 가까울수록 적극 매수</b>, ' +
+      '5점에 가까울수록 매도 의견입니다. 보장된 가격이 아니니 참고만 하세요.' +
+    '</div></div>';
+    return h;
+  }
+
+  function ddayOf(dateStr) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateStr || ''));
+    if (!m) return null;
+    const target = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+    const n = new Date();
+    const today = Date.UTC(n.getFullYear(), n.getMonth(), n.getDate());
+    return Math.round((target - today) / 86400000);
+  }
+
+  function earningsCard(s) {
+    const e = s.earnings || {};
+    const cur = s.currency;
+    const dd = e.available ? ddayOf(e.date) : null;
+    let dTxt = '';
+    let dCls = 'wait';
+    if (dd != null) {
+      if (dd > 0) { dTxt = 'D-' + dd; dCls = dd <= 7 ? 'warn' : 'wait'; }
+      else if (dd === 0) { dTxt = '오늘'; dCls = 'warn'; }
+      else { dTxt = '발표 지남'; }
+    }
+    return '<div class="card"><h3>📅 다음 실적 발표 · 52주 범위</h3>' +
+      '<div class="kv"><span class="k">다음 실적 발표일</span><span class="v">' +
+        (e.available ? esc(e.date) + (dTxt ? ' <span class="chip ' + dCls + '">' + dTxt + '</span>' : '') +
+          (e.is_estimate ? ' <span class="hint">예상일</span>' : '') : '정보 없음') + '</span></div>' +
+      '<div class="kv"><span class="k">52주 최저 ~ 최고</span><span class="v">' +
+        money(s.low52, cur) + ' ~ ' + money(s.high52, cur) + '</span></div>' +
+      '<div class="kv"><span class="k">현재 위치</span><span class="v">' +
+        (s.pos52 == null ? '–' : s.pos52 + '%') + ' <span class="hint">(0=최저, 100=최고)</span></span></div>' +
+      '<div class="hint" style="margin-top:8px;line-height:1.6">' +
+        (e.available
+          ? '실적 발표일이 다가오면 변동성이 커져요. 발표 전 추격 매수보다 발표 후 반응을 확인하고 들어가는 편이 안전합니다.'
+          : '실적 발표일이 집계되지 않은 종목이에요 — 국장 중소형주나 신규 상장주에서 흔합니다.') +
+      '</div></div>';
+  }
+
   function viewStock(sym) {
     const s = findStock(sym);
     if (!s) return '<div class="empty">종목을 찾을 수 없습니다.</div>';
     const cur = s.currency;
     const kst = kstShortLong(s);
     const pos = s.pos52 == null ? 50 : clamp(s.pos52, 0, 100);
-    const an = s.analyst || { available: false, note: '목표가 집계 없음 (차트·4중 필터 기준 확인)' };
-
     let html = '<div class="pagehead"><button class="backbtn" data-go="' + backTarget() + '">‹</button>' +
       '<div><h2>' + esc(s.name) + '</h2><div class="ph-sub">' + esc(s.symbol) + ' · ' + (s.market === 'us' ? '미국' : '한국') +
       (s.sector ? ' · ' + esc(s.sector) : '') + '</div></div></div>';
@@ -926,6 +1052,11 @@
       ((s.themes || []).length ? '<div class="hint" style="margin-top:8px">테마: ' +
         s.themes.map((t) => t.emoji + ' ' + esc(t.name) + '(' + esc(t.role) + ')').join(' · ') + '</div>' : '') +
     '</div>';
+
+    // 실적 펀더멘털 · 애널리스트 전망 · 다음 실적일
+    html += fundamentalsCard(s);
+    html += analystCard(s);
+    html += earningsCard(s);
 
     // 차트
     html += '<div class="card chartcard">' +
@@ -987,31 +1118,6 @@
       '</div>' +
     '</div>';
 
-    // 월가 전망
-    html += '<div class="card"><h3>🏦 월가 애널리스트 전망</h3>';
-    if (an.available) {
-      html += '<div style="display:flex;align-items:center;gap:8px;margin-top:8px">' +
-        (an.recommendation && an.recommendation !== '집계 없음'
-          ? '<span class="chip ' + (an.recommendation === '매수' || an.recommendation === '적극 매수' ? 'buy' : 'wait') + '">' + esc(an.recommendation) + '</span>'
-          : '') +
-        '<span class="hint">' + (an.analysts ? an.analysts + '명 애널리스트 집계' : '') +
-        (an.recommendation_mean ? ' · 평균 점수 ' + an.recommendation_mean + '/5' : '') + '</span></div>' +
-        '<div class="analyst-grid">' +
-          '<div class="ag"><div class="k">평균 목표가</div><div class="v">' + money(an.mean, cur) + '</div></div>' +
-          '<div class="ag"><div class="k">중간값</div><div class="v">' + money(an.median, cur) + '</div></div>' +
-          '<div class="ag"><div class="k">최고 목표가</div><div class="v up">' + money(an.high, cur) + '</div></div>' +
-          '<div class="ag"><div class="k">최저 목표가</div><div class="v down">' + money(an.low, cur) + '</div></div>' +
-        '</div>' +
-        '<div class="upside">평균 목표가까지 <b class="' + pctCls(an.upside_pct) + '">' + pct(an.upside_pct) + '</b> 여력' +
-          (cur === 'USD' && an.upside_pct != null ? ' <span class="hint">(현재가 대비)</span>' : '') +
-          (an.revenue_growth != null ? '<div class="hint" style="margin-top:4px">매출 성장률 ' + (an.revenue_growth * 100).toFixed(1) + '% (최근 분기 YoY)</div>' : '') +
-        '</div>';
-    } else {
-      html += '<div class="notice" style="margin-top:8px"><div style="font-weight:800">' + esc(an.note) + '</div>' +
-        '<div style="margin-top:4px">이 종목은 애널리스트 목표가가 집계되지 않습니다. 아래 차트의 200일선·골든존과 4중 필터 판정으로만 판단하세요.</div></div>';
-    }
-    html += '</div>';
-
     // 매수 가이드
     const g = s.guide || {};
     html += '<div class="card"><h3>🧭 매수 위치 가이드</h3>' +
@@ -1028,7 +1134,6 @@
       '<div class="kv"><span class="k">RSI(14)</span><span class="v">' + (s.rsi14 == null ? '–' : s.rsi14) + '</span></div>' +
       '<div class="kv"><span class="k">거래량 / 20일 평균</span><span class="v">' + (s.vol_ratio == null ? '–' : s.vol_ratio + '배') + ' · ' + esc(s.candle || '') + '</span></div>' +
       '<div class="kv"><span class="k">시가총액</span><span class="v">' + mcapText(s) + '</span></div>' +
-      '<div class="kv"><span class="k">PER</span><span class="v">' + (s.pe ? s.pe + '배' : '–') + '</span></div>' +
     '</div>';
 
     html += '<div class="card"><div class="hint">' +
@@ -1070,12 +1175,20 @@
       '<div class="kv"><span class="k">200일선 이탈</span><span class="v">음봉으로 200일선을 깨고 내려온 종목 = 관망</span></div>' +
       '<div class="kv"><span class="k">CMF(20일)</span><span class="v">자금흐름 합 ÷ 거래량 합 · -1~+1</span></div>' +
       '<div class="kv"><span class="k">목표가</span><span class="v">야후 집계 애널리스트 평균 (없으면 표기 안 함)</span></div>' +
+      '<div class="kv"><span class="k">투자의견</span><span class="v">추천키를 한국어로 — 적극 매수·매수·중립·비중 축소·매도</span></div>' +
+      '<div class="kv"><span class="k">매출 성장률</span><span class="v">최근 분기 매출의 전년 동기 대비 증가율</span></div>' +
+      '<div class="kv"><span class="k">영업이익률</span><span class="v">영업이익 ÷ 매출 (본업에서 남는 비율)</span></div>' +
+      '<div class="kv"><span class="k">PER</span><span class="v">최근 실적 이익 대비 주가 · 예상 PER은 향후 12개월 추정</span></div>' +
+      '<div class="kv"><span class="k">다음 실적일</span><span class="v">야후 calendarEvents · 추정치면 “예상일” 표시</span></div>' +
       '<div class="kv"><span class="k">손익비 규칙</span><span class="v">손절 -3.5% · 1차 +4.5% · 2차 +9%</span></div>' +
       '</div>' +
       '<div class="card"><h3>한계</h3><div class="hint">' +
       '· 무료 공개 데이터라 <b>약 15분 지연</b>되고, 지표는 <b>일봉 종가</b> 기준이라 장중 흔들림은 반영이 늦습니다.<br>' +
       '· 애널리스트 목표가는 과거 실적·전망이 섞인 값이라 미래 가격을 보장하지 않습니다.<br>' +
       '· 국장 중소형주는 목표가 집계가 없어 차트와 4중 필터로만 판단합니다.<br>' +
+      '· 국장 중소형주는 매출 성장률·영업이익률·PER도 비어 “정보 없음”으로 나올 수 있습니다(야후 집계 한계).<br>' +
+      '· 적자 기업은 PER이 표기되지 않으며, 예상 PER은 증권사 추정 이익 기준이라 실제와 달라질 수 있습니다.<br>' +
+      '· 다음 실적일은 증권사·회사 발표 일정을 모은 값이라 바뀔 수 있고, “예상일”은 아직 확정되지 않은 날짜입니다.<br>' +
       '· 거래량·수급 필터는 기관·외국인 수급 원자료가 아니라 거래량 비율로 대신합니다.<br>' +
       '· CMF는 종가 위치와 거래량만 보는 근사치라 실제 매수·매도 주체를 구분하지 못합니다(무료 데이터 한계).<br>' +
       '· 볼린저밴드는 20일 기준이라 급락·급등 직후에는 밴드가 비정상적으로 벌어질 수 있습니다.<br>' +
