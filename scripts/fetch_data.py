@@ -1022,9 +1022,15 @@ def convert_hist_krw_g(h, pairs, fallback, day_offset=0, digits=2):
     주중 환율 변동으로 고가·저가가 어긋나는 것을 줄인다.
     """
     dates = [p[0] for p in pairs]
+    last_day = h["t"][-1] if h["t"] else None
     out = {"t": list(h["t"]), "o": [], "h": [], "l": [], "c": [], "v": []}
     for i, day in enumerate(h["t"]):
-        rate = _rate_on(pairs, dates, _shift_day(day, day_offset), fallback)
+        lookup = _shift_day(day, day_offset)
+        # 진행 중인 주봉은 주말 날짜가 아직 없으니 마지막 봉 날짜로 맞춰
+        # 일봉 마지막 종가와 같은 환율을 쓴다.
+        if last_day and lookup > last_day:
+            lookup = last_day
+        rate = _rate_on(pairs, dates, lookup, fallback)
         k = rate / OZ_TO_G
         for key in ("o", "h", "l", "c"):
             v = h[key][i]
