@@ -21,7 +21,7 @@ import http.cookiejar
 from datetime import datetime, timezone, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from universe import THEMES_US, THEMES_KR, INDICES, STOCKS  # noqa: E402
+from universe import THEMES_US, THEMES_KR, INDICES, STOCKS, FX  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "docs", "data")
@@ -934,11 +934,150 @@ def build_indices(key, stocks):
     return out
 
 
+# ------------------------------------------------------------------ 환율
+def scale_hist(h, mult, digits=2):
+    """환율 히스토리 단위 환산(엔화 ×100) 후 자릿수 정리."""
+    for k in ("o", "h", "l", "c"):
+        h[k] = [round(float(v) * mult, digits) if v is not None else None for v in h[k]]
+    return h
+
+
+def fx_signal_block(d):
+    """환테크 한눈에 신호 — 주식 4중 필터 대신 환율 위치만 본다.
+
+    🟢 매수 관심: RSI 30 이하 · 볼린저 하단 근접 · 200일선보다 3% 이상 아래
+    🔴 매도 고려: RSI 70 이상 · 볼린저 상단 근접
+    ⚪ 관망: 그 사이
+    """
+    price, rsi = d["price"], d["rsi14"]
+    pctb, up, lo, ma200 = d["bb_pct_b"], d["bb_upper"], d["bb_lower"], d["ma200"]
+    buys, sells = [], []
+    if rsi is not None:
+        if rsi <= 30:
+            buys.append(f"RSI {rsi} — 과매도")
+        elif rsi >= 70:
+            sells.append(f"RSI {rsi} — 과열")
+    if lo is not None and (price <= lo * 1.005 or (pctb is not None and pctb <= 5)):
+        buys.append(f"볼린저 하단 근접(%B {pctb if pctb is not None else '–'})")
+    if up is not None and (price >= up * 0.995 or (pctb is not None and pctb >= 95)):
+        sells.append(f"볼린저 상단 근접(%B {pctb if pctb is not None else '–'})")
+    if ma200:
+        dist = (price / ma200 - 1) * 100
+        if dist <= -3:
+            buys.append(f"200일선보다 {dist:.1f}% 아래 — 추세보다 싸다")
+        elif dist >= 8:
+            sells.append(f"200일선보다 +{dist:.1f}% — 단기 급등")
+
+    if buys and not sells:
+        key, label = "buy", "🟢 매수 관심 구간(저평가)"
+        note = " · ".join(buys) + " — 조금씩 나눠 담기 좋은 자리예요."
+    elif sells and not buys:
+        key, label = "sell", "🔴 매도·환전 고려"
+        note = " · ".join(sells) + " — 이미 많이 오른 자리라 추격 환전은 신중하게."
+    elif buys and sells:
+        key, label = "hold", "⚪ 관망(신호 엇갈림)"
+        note = " · ".join(buys + sells) + " — 지표가 서로 반대라 방향을 기다리세요."
+    else:
+        key, label = "hold", "⚪ 관망"
+        note = "RSI·볼린저·200일선 모두 중간 구간 — 급하게 환전할 자리는 아니에요."
+    return {"key": key, "label": label, "note": note, "reasons": buys + sells}
+
+
+def build_fx():
+    """달러·엔화·유로 환율과 지표(200일선·볼린저·RSI·52주)."""
+    items, errors = {}, []
+    for i, f in enumerate(FX, 1):
+        try:
+            daily_res = fetch_chart(f["symbol"], "2y", "1d")
+            time.sleep(0.06)
+            raw_h = make_hist(daily_res, 4)
+            dh = scale_hist(raw_h, f["mult"], 2)
+            if len(dh["c"]) < 30:
+                raise ValueError("일봉 부족")
+            closes, opens = dh["c"], dh["o"]
+            d = build_indicators(closes, dh["h"], dh["l"], dh["v"], opens)
+            prev_close = closes[-2] if len(closes) > 1 else d["price"]
+            change = d["price"] - prev_close
+            change_pct = (change / prev_close * 100) if prev_close else 0.0
+            sig = fx_signal_block(d)
+
+            try:
+                wk_res = fetch_chart(f["symbol"], "5y", "1wk")
+                time.sleep(0.06)
+                wh = scale_hist(make_hist(wk_res, 4), f["mult"], 2)
+            except Exception as e:  # noqa: BLE001
+                print(f"  ! fx weekly {f['code']}: {e}")
+                wh = {"t": [], "o": [], "h": [], "l": [], "c": [], "v": []}
+
+            bbs = bollinger_series(dh["c"], 20, 2.0)
+            for k, arr in (("bb_upper", bbs["upper"]), ("bb_mid", bbs["mid"]), ("bb_lower", bbs["lower"])):
+                dh[k] = [round(v, 4) if v is not None else None for v in arr]
+            dh["rsi14"] = rsi_series(dh["c"], 14)
+            if wh.get("c"):
+                wh["rsi14"] = rsi_series(wh["c"], 14)
+
+            os.makedirs(HIST_DIR, exist_ok=True)
+            with open(os.path.join(HIST_DIR, f"{f['hist']}.json"), "w", encoding="utf-8") as fp:
+                json.dump({"symbol": f["hist"], "kind": "fx", "code": f["code"],
+                           "currency": "KRW", "unit": f["unit"],
+                           "daily": dh, "weekly": wh}, fp,
+                          ensure_ascii=False, separators=(",", ":"))
+
+            items[f["code"]] = {
+                "code": f["code"], "symbol": f["symbol"], "hist": f["hist"],
+                "name": f["name"], "unit": f["unit"], "emoji": f["emoji"],
+                "desc": f["desc"], "currency": "KRW", "market": "fx",
+                "price": d["price"],
+                "prev_close": round(prev_close, 2),
+                "change": round(change, 2),
+                "change_pct": round(change_pct, 2),
+                "day_high": round(dh["h"][-1], 2),
+                "day_low": round(dh["l"][-1], 2),
+                "ma20": d["ma20"], "ma60": d["ma60"], "ma200": d["ma200"],
+                "ma200_dist_pct": (round((d["price"] / d["ma200"] - 1) * 100, 1)
+                                   if d["ma200"] else None),
+                "rsi14": d["rsi14"], "rsi_state": d["rsi_state"],
+                "rsi_state_key": d["rsi_state_key"],
+                "high52": d["high52"], "low52": d["low52"], "pos52": d["pos52"],
+                "bb_upper": round(d["bb_upper"], 2) if d["bb_upper"] is not None else None,
+                "bb_mid": round(d["bb_mid"], 2) if d["bb_mid"] is not None else None,
+                "bb_lower": round(d["bb_lower"], 2) if d["bb_lower"] is not None else None,
+                "bb_pos": d["bb_pos"], "bb_pos_key": d["bb_pos_key"], "bb_pct_b": d["bb_pct_b"],
+                "chg5": d["chg5"],
+                "signal": sig,
+                "updated_at": (daily_res.get("meta") or {}).get("regularMarketTime"),
+            }
+            print(f"[{i}/{len(FX)}] {f['code']} {f['name']} {d['price']:,.2f}원 "
+                  f"({change_pct:+.2f}%) RSI={d['rsi14']} → {sig['label']}")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{f['code']}: {type(e).__name__} {e}")
+            print(f"[{i}/{len(FX)}] !! {f['code']} FAILED: {e}")
+        time.sleep(0.05)
+    return items, errors
+
+
 def main():
     t0 = time.time()
     os.makedirs(DATA_DIR, exist_ok=True)
     get_crumb()
     print("crumb:", bool(_crumb))
+    path = os.path.join(DATA_DIR, "stocks.json")
+
+    # 환율만 다시 받는 빠른 경로 (기존 주식 데이터는 그대로 둔다)
+    if "--fx-only" in sys.argv:
+        with open(path, "r", encoding="utf-8") as f:
+            result = json.load(f)
+        result.setdefault("meta", {})["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        result["meta"]["generated_at_kst"] = datetime.now(timezone(timedelta(hours=9))).strftime("%Y-%m-%d %H:%M KST")
+        print("== 💱 환율 ==")
+        fx_items, fx_errors = build_fx()
+        result["fx"] = {"label": "💱 환율", "currency": "KRW", "items": fx_items, "errors": fx_errors}
+        if (fx_items.get("USD") or {}).get("price"):
+            result["meta"]["usd_krw"] = fx_items["USD"]["price"]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(result, f, ensure_ascii=False, separators=(",", ":"))
+        print(f"저장: {path} · 환율 {len(fx_items)}통화 · {time.time()-t0:.0f}초")
+        return 1 if fx_errors else 0
 
     result = {
         "meta": {
@@ -979,20 +1118,28 @@ def main():
         result["markets"][key] = mk
         print(f"  {key}: {len(stocks)}종목 성공 / {len(errors)}실패")
 
-    # 달러/원
-    fx = None
-    for key in ("us", "kr"):
-        for ix in result["markets"][key]["indices"]:
-            if ix["symbol"] == "KRW=X":
-                fx = ix["price"]
+    # 달러·엔화·유로 환율 (지표·차트 포함)
+    print("== 💱 환율 ==")
+    fx_items, fx_errors = build_fx()
+    result["fx"] = {"label": "💱 환율", "currency": "KRW",
+                     "items": fx_items, "errors": fx_errors}
+    print(f"  fx: {len(fx_items)}통화 성공 / {len(fx_errors)}실패")
+
+    # 달러/원 — 환율 탭 값 우선, 실패 시 지수 스트립 값으로 대체
+    fx = (fx_items.get("USD") or {}).get("price")
+    if not fx:
+        for key in ("us", "kr"):
+            for ix in result["markets"][key]["indices"]:
+                if ix["symbol"] == "KRW=X":
+                    fx = ix["price"]
     result["meta"]["usd_krw"] = fx
 
     path = os.path.join(DATA_DIR, "stocks.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, separators=(",", ":"))
     total = sum(len(result["markets"][k]["stocks"]) for k in result["markets"])
-    print(f"\n저장: {path} ({os.path.getsize(path)/1024:.0f}KB) · 총 {total}종목 · {time.time()-t0:.0f}초")
-    errs = [e for k in result["markets"] for e in result["markets"][k]["errors"]]
+    print(f"\n저장: {path} ({os.path.getsize(path)/1024:.0f}KB) · 총 {total}종목 + 환율 {len(fx_items)}통화 · {time.time()-t0:.0f}초")
+    errs = [e for k in result["markets"] for e in result["markets"][k]["errors"]] + fx_errors
     if errs:
         print("실패:", errs[:10])
         return 1

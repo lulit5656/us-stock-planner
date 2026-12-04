@@ -42,6 +42,23 @@
     return null;
   }
   function fx() { return (state.data && state.data.meta && state.data.meta.usd_krw) || 1350; }
+  function fxItems() { return (state.data && state.data.fx && state.data.fx.items) || {}; }
+  function fxList() {
+    const it = fxItems();
+    return Object.keys(it).map((k) => it[k]);
+  }
+  function fxItem(code) {
+    if (!code) return null;
+    return fxItems()[String(code).toUpperCase()] || null;
+  }
+  function moneyFx(v) {
+    if (v == null || Number.isNaN(Number(v))) return '–';
+    return group3(fixed(v, 2)) + '원';
+  }
+  function moneyFxDiff(v) {
+    if (v == null || Number.isNaN(Number(v))) return '–';
+    return (v > 0 ? '+' : '') + group3(fixed(v, 2)) + '원';
+  }
 
   function group3(s) {
     const neg = s.charAt(0) === '-';
@@ -208,6 +225,12 @@
   function tickClock() {
     const el = $('#clockLine');
     if (!el || !state.data) return;
+    if (state.market === 'fx') {
+      el.innerHTML = '<span class="dot open"></span><b>💱 환율 시장</b>' +
+        ' <span>· 주중 24시간 거래</span><span>(' + esc((state.data.meta.generated_at_kst || '').replace(' KST', '')) + ' 갱신)</span>' +
+        '<span style="flex-basis:100%;color:#9aa1ad;font-size:10.5px">야후 파이낸스 고시 · 약 15분 지연 · 실제 환전에는 은행 스프레드가 붙습니다</span>';
+      return;
+    }
     const c = state.market === 'us' ? usClock() : krClock();
     const left = c.target - Date.now();
     const note = state.market === 'us'
@@ -274,7 +297,7 @@
   function parseHash() {
     const raw = (location.hash || '').replace(/^#\/?/, '');
     const parts = raw.split('/').filter(Boolean);
-    const market = (parts[0] === 'us' || parts[0] === 'kr') ? parts[0] : state.market;
+    const market = (parts[0] === 'us' || parts[0] === 'kr' || parts[0] === 'fx') ? parts[0] : state.market;
     const view = parts[1] || 'home';
     const arg = parts[2] ? decodeURIComponent(parts[2]) : null;
     return { market, view, arg };
@@ -298,11 +321,15 @@
     if (state.charts) { state.charts.forEach((c) => { try { c.remove(); } catch (e) { /* ignore */ } }); state.charts = null; }
     if (state.chart) { try { state.chart.remove(); } catch (e) {} state.chart = null; }
     if (state.ro) { try { state.ro.disconnect(); } catch (e) {} state.ro = null; }
+    /* 환율 차트는 볼린저밴드를 기본으로 켜 둔다 */
+    if (state.market === 'fx' && state.view === 'rate') chartState.bb = true;
     renderTop();
     const app = $('#app');
     let html = '';
     if (!state.data) {
       html = '<div class="empty">데이터를 불러오는 중…</div>';
+    } else if (state.market === 'fx') {
+      html = (state.view === 'rate') ? viewFxDetail(r.arg) : viewFxHome();
     } else if (state.view === 'theme') {
       html = viewTheme(r.arg);
     } else if (state.view === 'stock') {
@@ -322,20 +349,34 @@
     window.scrollTo(0, 0);
     state.lastHash = here;
     if (state.view === 'stock') mountChart(r.arg);
+    if (state.market === 'fx' && state.view === 'rate') mountChart(r.arg);
     tickClock();
   }
 
   function renderTop() {
+    const isFx = state.market === 'fx';
     $('#tabUs').classList.toggle('on', state.market === 'us');
     $('#tabKr').classList.toggle('on', state.market === 'kr');
+    $('#tabFx').classList.toggle('on', isFx);
     $('#tabUs').setAttribute('aria-selected', state.market === 'us');
     $('#tabKr').setAttribute('aria-selected', state.market === 'kr');
+    $('#tabFx').setAttribute('aria-selected', isFx);
+    document.body.classList.toggle('fx-mode', isFx);
     document.querySelectorAll('.tbtn').forEach((b) => {
       const n = b.dataset.nav;
-      b.classList.toggle('on', n === state.view || (n === 'home' && state.view === 'home'));
+      b.classList.toggle('on', !isFx && (n === state.view || (n === 'home' && state.view === 'home')));
     });
-    const m = marketOf(state.market);
     const strip = $('#indexStrip');
+    if (isFx) {
+      const list = fxList();
+      strip.innerHTML = list.length ? list.map((it) =>
+        '<div class="ix"><div class="ix-name">' + esc(it.emoji + ' ' + it.unit) + '</div>' +
+        '<div class="ix-price">' + esc(moneyFx(it.price)) + '</div>' +
+        '<div class="ix-chg ' + pctCls(it.change_pct) + '">' + pct(it.change_pct) + '</div></div>').join('')
+        : '';
+      return;
+    }
+    const m = marketOf(state.market);
     if (m && m.indices) {
       strip.innerHTML = m.indices.map((ix) => {
         const isFx = ix.symbol === 'KRW=X';
@@ -437,6 +478,172 @@
       '<span class="lbl">' + label + '</span>' +
       '<span class="val">' + esc(value) + '</span>' +
       '<span class="sub2">' + sub + '</span></button>';
+  }
+
+  /* ---------------------------------------------------------------- fx */
+  function fxSignalOf(it) { return (it && it.signal) || { key: 'hold', label: '⚪ 관망', note: '' }; }
+  function fxSignalCls(key) { return key === 'buy' ? 'buy' : (key === 'sell' ? 'sell' : 'hold'); }
+  function fxBbTxt(it) { return it.bb_pos || '–'; }
+
+  function fxRangeBar(it) {
+    const pos = it.pos52 == null ? 50 : clamp(it.pos52, 0, 100);
+    return '<div class="fx-range">' +
+      '<div class="bar"><span class="mark" style="left:' + pos + '%"></span></div>' +
+      '<div class="lbl"><span>52주 최저 ' + moneyFx(it.low52) + '</span>' +
+        '<span>현재 ' + (it.pos52 == null ? '–' : it.pos52 + '%') + '</span>' +
+        '<span>최고 ' + moneyFx(it.high52) + '</span></div>' +
+    '</div>';
+  }
+
+  function viewFxHome() {
+    const list = fxList();
+    if (!list.length) {
+      return '<div class="empty">환율 데이터를 불러오지 못했습니다.<br>잠시 후 다시 열어주세요.</div>';
+    }
+    const buyN = list.filter((it) => fxSignalOf(it).key === 'buy').length;
+    const sellN = list.filter((it) => fxSignalOf(it).key === 'sell').length;
+    const holdN = list.length - buyN - sellN;
+
+    let html = '<div class="card" style="padding:12px 14px">' +
+      '<div style="font-size:13.5px;font-weight:700;letter-spacing:-.2px">💱 달러·엔화·유로 — 지금 환전할 자리인지 한눈에</div>' +
+      '<div class="hint" style="margin-top:3px">🟢 매수 관심 <b>' + buyN + '</b> · 🔴 매도 고려 <b>' + sellN +
+        '</b> · ⚪ 관망 <b>' + holdN + '</b> · 기준: RSI(14) · 볼린저밴드 · 200일선</div>' +
+    '</div>';
+
+    html += '<div class="fxlist">' + list.map((it) => {
+      const sig = fxSignalOf(it);
+      const dist = it.ma200_dist_pct == null ? '–' :
+        (it.ma200_dist_pct > 0 ? '+' : '') + it.ma200_dist_pct + '%';
+      return '<button class="fxcard" data-go="' + href('fx', 'rate', it.code) + '">' +
+        '<div class="fxcard-top">' +
+          '<div class="fxcard-l">' +
+            '<div class="fxcard-name">' + it.emoji + ' ' + esc(it.name) +
+              ' <span class="fxcard-unit">' + esc(it.unit) + '</span></div>' +
+            '<div class="fxcard-sig"><span class="chip ' + fxSignalCls(sig.key) + '">' + esc(sig.label) + '</span></div>' +
+          '</div>' +
+          '<div class="fxcard-r">' +
+            '<div class="fxcard-px">' + group3(fixed(it.price, 2)) + '<span class="won">원</span></div>' +
+            '<div class="pct ' + pctCls(it.change_pct) + '">' + pct(it.change_pct) +
+              ' <span class="fxcard-diff">' + moneyFxDiff(it.change) + '</span></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="fxcard-meta">RSI ' + (it.rsi14 == null ? '–' : it.rsi14) +
+          ' · 200일선 ' + esc(dist) + ' · ' + esc(fxBbTxt(it)) + '</div>' +
+        fxRangeBar(it) +
+        '<div class="chev-line">일봉 차트 · 200일선 · 볼린저 · RSI 보기 <span class="chev">›</span></div>' +
+      '</button>';
+    }).join('') + '</div>';
+
+    html += '<div class="card"><h3>🧭 환테크 신호 읽는 법</h3>' +
+      '<div class="kv"><span class="k">🟢 매수 관심 구간</span><span class="v">RSI 30 이하 · 볼린저 하단 · 200일선 3% 이상 아래</span></div>' +
+      '<div class="kv"><span class="k">🔴 매도·환전 고려</span><span class="v">RSI 70 이상 · 볼린저 상단 근접</span></div>' +
+      '<div class="kv"><span class="k">⚪ 관망</span><span class="v">그 사이 — 급하지 않으면 기다리기</span></div>' +
+      '<div class="hint" style="margin-top:8px;line-height:1.6">환율이 <b>내려가면 원화가 강해진 것</b>이라 달러·엔을 사기 좋은 자리, ' +
+      '<b>올라가면 원화가 약해진 것</b>이라 이미 산 달러를 일부 환전할 자리입니다. 주식과 반대로 읽으면 헷갈리니 숫자보다 신호를 보세요.</div>' +
+    '</div>';
+
+    html += '<div class="card"><h3>💡 토스뱅크 외화통장으로 소액 환테크</h3>' +
+      '<div class="hint" style="line-height:1.7">' +
+      '· 한 번에 다 바꾸지 말고 <b>3~5번 나눠서</b> 환전하면 평균 단가를 낮출 수 있어요.<br>' +
+      '· 신호가 🟢일 때 조금씩 담고, 🔴일 때 일부 환전하는 식으로 씁니다.<br>' +
+      '· 앱에 보이는 <b>환전 환율에는 은행 스프레드(수수료)가 붙어</b> 여기 고시 환율과 조금 달라요. 우대율을 꼭 확인하세요.<br>' +
+      '· 엔화는 <b>100엔당 원화</b>로 표시합니다(예: 814.50원 = 100엔을 사는 데 814.50원).<br>' +
+      '· 환율에는 기업 실적·애널리스트 목표가가 없어서 그 카드는 빼고, 차트와 지표만 보여줍니다.' +
+      '</div></div>';
+
+    html += '<div class="card"><div class="hint">' + esc((state.data.meta && state.data.meta.disclaimer) || '') + '</div></div>';
+    return html;
+  }
+
+  function viewFxDetail(code) {
+    const it = fxItem(code);
+    if (!it) return '<div class="empty">환율을 찾을 수 없습니다.</div>';
+    const sig = fxSignalOf(it);
+    const cur = 'KRW';
+    const dist = it.ma200_dist_pct == null ? null : it.ma200_dist_pct;
+
+    let html = '<div class="pagehead"><button class="backbtn" data-go="' + href('fx', 'home') + '">‹</button>' +
+      '<div><h2>' + it.emoji + ' ' + esc(it.name) + '</h2><div class="ph-sub">' + esc(it.unit) + ' 기준 · ' +
+      esc(it.symbol) + '</div></div></div>';
+
+    html += '<div class="stock-head">' +
+      '<div class="sh-top"><div class="sh-title">' +
+        '<div class="sh-name">' + it.emoji + ' ' + esc(it.name) + ' <span style="font-size:12px;font-weight:700;color:#8b93a1">' + esc(it.unit) + '</span></div>' +
+        '<div class="sh-tick">' + esc(it.symbol) + ' · 1' + (it.code === 'JPY' ? '00엔' : (it.code === 'USD' ? '달러' : '유로')) + ' 기준</div>' +
+      '</div></div>' +
+      '<div class="sh-price"><span class="big">' + moneyFx(it.price) + '</span>' +
+        '<span class="diff ' + pctCls(it.change_pct) + '">' + pct(it.change_pct) + '</span></div>' +
+      '<div class="sh-krw">전일 ' + moneyFx(it.prev_close) + ' · ' + moneyFxDiff(it.change) + ' · ' +
+        esc((state.data.meta.generated_at_kst || '').replace(' KST', '')) + ' 갱신</div>' +
+      '<div class="sh-tags">' +
+        '<span class="chip ' + fxSignalCls(sig.key) + '">' + esc(sig.label) + '</span>' +
+        '<span class="tag rsi ' + (it.rsi_state_key || 'na') + '">RSI ' + (it.rsi14 == null ? '–' : it.rsi14) +
+          ' · ' + esc(it.rsi_state || '–') + '</span>' +
+        (it.bb_pos_key === 'hot' ? '<span class="tag bbhot">📈 ' + esc(it.bb_pos) + '</span>' :
+          (it.bb_pos_key === 'cold' ? '<span class="tag bbcold">📉 ' + esc(it.bb_pos) + '</span>' : '')) +
+        (dist != null ? '<span class="tag">200일선 ' + (dist > 0 ? '+' : '') + dist + '%</span>' : '') +
+      '</div>' +
+      '<div class="range52"><div class="lbl"><span>52주 최저 ' + moneyFx(it.low52) + '</span><span>52주 최고 ' + moneyFx(it.high52) + '</span></div>' +
+        '<div class="bar"><span class="mark" style="left:' + (it.pos52 == null ? 50 : clamp(it.pos52, 0, 100)) + '%"></span></div>' +
+        '<div class="lbl"><span>현재 위치 ' + (it.pos52 == null ? '–' : it.pos52 + '%') + '</span>' +
+          '<span>오늘 ' + moneyFx(it.day_low) + ' ~ ' + moneyFx(it.day_high) + '</span></div>' +
+      '</div>' +
+    '</div>';
+
+    html += '<div class="fxsig ' + fxSignalCls(sig.key) + '">' +
+      '<div class="fxsig-t">' + esc(sig.label) + '</div>' +
+      '<div class="fxsig-n">' + esc(sig.note || '') + '</div>' +
+      '<div class="fxsig-hint">' + (sig.key === 'buy'
+        ? '🟢 달러·엔이 싸진 자리 — 한 번에 다 사지 말고 3~5번 나눠 담기'
+        : (sig.key === 'sell'
+          ? '🔴 비싼 자리 — 이미 갖고 있다면 일부만 환전하고 더 오르는지 보기'
+          : '⚪ 중간 — 급한 환전이 아니면 조금 더 기다리기')) + '</div>' +
+    '</div>';
+
+    html += '<div class="card"><h3>📊 환율 지표</h3>' +
+      '<div class="kv"><span class="k">현재 / 전일</span><span class="v">' + moneyFx(it.price) + ' / ' + moneyFx(it.prev_close) + '</span></div>' +
+      '<div class="kv"><span class="k">200일선 (골든선)</span><span class="v">' + moneyFx(it.ma200) +
+        (dist != null ? ' (' + (dist > 0 ? '+' : '') + dist + '%)' : '') + '</span></div>' +
+      '<div class="kv"><span class="k">60일선 / 20일선</span><span class="v">' + moneyFx(it.ma60) + ' / ' + moneyFx(it.ma20) + '</span></div>' +
+      '<div class="kv"><span class="k">RSI(14)</span><span class="v">' + (it.rsi14 == null ? '–' : it.rsi14) +
+        ' <span class="chip rsi ' + esc(it.rsi_state_key || 'na') + '">' + esc(it.rsi_state || '–') + '</span></span></div>' +
+      '<div class="kv"><span class="k">볼린저 상단 / 중심 / 하단</span><span class="v">' + moneyFx(it.bb_upper) + ' / ' +
+        moneyFx(it.bb_mid) + ' / ' + moneyFx(it.bb_lower) + '</span></div>' +
+      '<div class="kv"><span class="k">밴드 위치(%B)</span><span class="v">' +
+        (it.bb_pct_b == null ? '–' : it.bb_pct_b + ' <span class="hint">(0=하단, 100=상단)</span>') + '</span></div>' +
+      '<div class="kv"><span class="k">52주 최저 ~ 최고</span><span class="v">' + moneyFx(it.low52) + ' ~ ' + moneyFx(it.high52) + '</span></div>' +
+      '<div class="kv"><span class="k">최근 5일 등락</span><span class="v ' + pctCls(it.chg5) + '">' +
+        (it.chg5 == null ? '–' : (it.chg5 > 0 ? '+' : '') + it.chg5 + '%') + '</span></div>' +
+      '<div class="hint" style="margin-top:8px;line-height:1.6">달러·엔 환율이 <b>200일선 아래</b>면 최근 추세보다 싸다는 뜻이고, ' +
+      '<b>볼린저 상단</b>에 붙으면 단기 과열입니다. 환율은 거래량 데이터가 없어 차트에 거래량은 표시하지 않습니다.</div>' +
+    '</div>';
+
+    html += '<div class="card chartcard">' +
+      '<div class="chart-toolbar">' +
+        '<div class="seg"><button class="chart-tab on" data-chart="day">일봉</button><button class="chart-tab" data-chart="week">주봉</button></div>' +
+        '<div class="toggles">' +
+          '<button class="tg on" data-tg="ma">200일선</button>' +
+          '<button class="tg on" data-tg="zone">±3% 밴드</button>' +
+          '<button class="tg bb' + (chartState.bb ? ' on' : '') + '" data-tg="bb">볼린저밴드</button>' +
+          '<button class="tg rsi' + (chartState.rsi ? ' on' : '') + '" data-tg="rsi">RSI</button>' +
+        '</div>' +
+      '</div>' +
+      '<div id="chart"></div>' +
+      '<div class="legend" id="chartLegend">불러오는 중…</div>' +
+      '<div class="legend rsi-legend" id="rsiLegend"' + (chartState.rsi ? '' : ' hidden') + '>RSI(14) 불러오는 중…</div>' +
+      '<div class="chart-note">🟠 200일선 · 🟣 볼린저밴드(20일 ±2표준편차) · 아래 RSI 패널의 70은 과열, 30은 과매도 기준선입니다. ' +
+        '주봉은 200일선을 40주선·RSI를 주봉 14주 기준으로 환산합니다.</div>' +
+    '</div>';
+
+    html += '<div class="card"><h3>📌 이 환율 보는 법</h3><div class="hint" style="line-height:1.7">' +
+      esc(it.desc) + '<br><br>' +
+      '· <b>숫자가 커지면</b> 원화가 약해진 것 — 달러·엔이 비싸졌다는 뜻입니다.<br>' +
+      '· <b>숫자가 작아지면</b> 원화가 강해진 것 — 사기 좋은 자리일 수 있습니다.<br>' +
+      '· 신호는 RSI·볼린저·200일선을 함께 본 참고값이고, 실제 환전 환율은 은행 스프레드 때문에 다릅니다.' +
+    '</div></div>';
+
+    html += '<div class="card"><div class="hint">' + esc((state.data.meta && state.data.meta.disclaimer) || '') + '</div></div>';
+    return html;
   }
 
   /* ---------------------------------------------------------------- theme */
@@ -1338,16 +1545,22 @@
   async function mountChart(sym) {
     const el = document.getElementById('chart');
     if (!el) return;
+    const isFx = state.market === 'fx';
+    const item = isFx ? fxItem(sym) : null;
+    if (isFx && !item) return;
+    const histSym = isFx ? item.hist : sym;
     let hist;
     try {
-      hist = await loadHist(sym);
+      hist = await loadHist(histSym);
     } catch (e) {
       el.innerHTML = '<div class="empty">차트 데이터를 불러오지 못했습니다.<br>잠시 후 다시 열어주세요.</div>';
       const lg = document.getElementById('chartLegend');
       if (lg) lg.textContent = '차트 로딩 실패 — 잠시 후 다시';
       return;
     }
-    if (state.view !== 'stock' || state.arg !== sym) return;
+    if (isFx) {
+      if (state.view !== 'rate' || state.arg !== sym) return;
+    } else if (state.view !== 'stock' || state.arg !== sym) return;
     drawChart(el, hist, sym);
   }
 
@@ -1360,16 +1573,23 @@
     if (!S) { el.innerHTML = '<div class="empty">차트 데이터가 없습니다.</div>'; return; }
     const cur = S.cur;
     const isKR = cur === 'KRW';
+    const isFx = hist.kind === 'fx';
+    /* 환율은 거래량이 없어 거래량 패널을 만들지 않는다 */
+    const hasVol = S.vol.bars.some((b) => b.value > 0);
+    const pxFmt = (v) => (isFx ? group3(fixed(v, 2)) : axisMoney(v, cur));
     const elf = window.LightweightCharts;
     if (!elf) { el.innerHTML = '<div class="empty">차트 라이브러리를 불러오지 못했습니다.</div>'; return; }
 
     /* 가격·거래량·RSI 패널을 따로 두고 시간축만 동기화한다 (축이 서로를 침범하지 않게) */
     const hostP = document.createElement('div');
     hostP.className = 'chart-pane chart-pane-price';
-    const hostV = document.createElement('div');
-    hostV.className = 'chart-pane chart-pane-vol';
     el.appendChild(hostP);
-    el.appendChild(hostV);
+    let hostV = null;
+    if (hasVol) {
+      hostV = document.createElement('div');
+      hostV.className = 'chart-pane chart-pane-vol';
+      el.appendChild(hostV);
+    }
     let hostR = null;
     if (chartState.rsi) {
       hostR = document.createElement('div');
@@ -1393,16 +1613,19 @@
       grid: { vertLines: { color: '#f4f5f7' }, horzLines: { color: '#f4f5f7' } },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.06 } },
       timeScale: { visible: false, rightOffset: 4, fixLeftEdge: true },
-      localization: { priceFormatter: (v) => axisMoney(v, cur) },
+      localization: { priceFormatter: (v) => pxFmt(v) },
     }));
-    const volChart = elf.createChart(hostV, Object.assign({}, base, {
-      height: 86,
-      grid: { vertLines: { color: '#f4f5f7' }, horzLines: { visible: false } },
-      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0 } },
-      /* RSI 패널이 켜지면 날짜축은 맨 아래 RSI 패널 하나만 보여준다 */
-      timeScale: { visible: !chartState.rsi, borderVisible: false, rightOffset: 4, fixLeftEdge: true },
-      localization: { priceFormatter: (v) => volAxis(v) },
-    }));
+    let volChart = null;
+    if (hostV) {
+      volChart = elf.createChart(hostV, Object.assign({}, base, {
+        height: 86,
+        grid: { vertLines: { color: '#f4f5f7' }, horzLines: { visible: false } },
+        rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0 } },
+        /* RSI 패널이 켜지면 날짜축은 맨 아래 RSI 패널 하나만 보여준다 */
+        timeScale: { visible: !chartState.rsi, borderVisible: false, rightOffset: 4, fixLeftEdge: true },
+        localization: { priceFormatter: (v) => volAxis(v) },
+      }));
+    }
     let rsiChart = null;
     if (hostR) {
       rsiChart = elf.createChart(hostR, Object.assign({}, base, {
@@ -1414,21 +1637,23 @@
       }));
     }
     state.chart = chart;
-    state.charts = rsiChart ? [chart, volChart, rsiChart] : [chart, volChart];
+    state.charts = [chart].concat(volChart ? [volChart] : []).concat(rsiChart ? [rsiChart] : []);
 
-    const pf = { type: 'price', precision: isKR ? 0 : 2, minMove: isKR ? 1 : 0.01 };
+    const pf = { type: 'price', precision: isFx ? 2 : (isKR ? 0 : 2), minMove: isFx ? 0.01 : (isKR ? 1 : 0.01) };
 
     /* 거래량 패널 — 20일 평균 2배 이상 터진 날은 주황색 */
-    const volBar = volChart.addHistogramSeries({
-      priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false,
-    });
-    volBar.setData(S.vol.bars);
-    const volAvg = volChart.addLineSeries({
-      color: 'rgba(17,24,39,.35)', lineWidth: 1, lineStyle: 2,
-      priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
-      priceFormat: { type: 'volume' },
-    });
-    volAvg.setData(S.vol.avgLine);
+    if (volChart) {
+      const volBar = volChart.addHistogramSeries({
+        priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false,
+      });
+      volBar.setData(S.vol.bars);
+      const volAvg = volChart.addLineSeries({
+        color: 'rgba(17,24,39,.35)', lineWidth: 1, lineStyle: 2,
+        priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+        priceFormat: { type: 'volume' },
+      });
+      volAvg.setData(S.vol.avgLine);
+    }
 
     /* RSI(14) 패널 — 세로축 0~100 고정, 70(과열)·30(과매도) 점선 기준선 */
     let rsiLine = null;
@@ -1488,7 +1713,7 @@
       }
     }
     chart.timeScale().fitContent();
-    volChart.timeScale().fitContent();
+    if (volChart) volChart.timeScale().fitContent();
     if (rsiChart) rsiChart.timeScale().fitContent();
 
     /* 패널 스크롤·확대 동기화 (가상·거래량·RSI 세 패널) */
@@ -1512,15 +1737,15 @@
         const m = S.ma200.length ? S.ma200[S.ma200.length - 1].value : null;
         const bbU = S.bb.up.length ? S.bb.up[S.bb.up.length - 1].value : null;
         const bbL = S.bb.lo.length ? S.bb.lo[S.bb.lo.length - 1].value : null;
-        legend.innerHTML = esc(S.isWeek ? '주봉' : '일봉') + ' 종가 <b>' + axisMoney(last.close, cur) + '</b>' +
-          (m ? ' · 200일선 <b style="color:#b45309">' + axisMoney(m, cur) + '</b>' : '') +
-          (chartState.bb && bbU != null ? ' · 볼린저 <b style="color:#7c3aed">' + axisMoney(bbL, cur) + '~' + axisMoney(bbU, cur) + '</b>' : '');
+        legend.innerHTML = esc(S.isWeek ? '주봉' : '일봉') + ' 종가 <b>' + pxFmt(last.close) + '</b>' +
+          (m ? ' · 200일선 <b style="color:#b45309">' + pxFmt(m) + '</b>' : '') +
+          (chartState.bb && bbU != null ? ' · 볼린저 <b style="color:#7c3aed">' + pxFmt(bbL) + '~' + pxFmt(bbU) + '</b>' : '');
         return;
       }
       const info = S.vol.byTime[c.time];
-      legend.innerHTML = esc(c.time) + '  시 ' + axisMoney(c.open, cur) + ' · 고 ' + axisMoney(c.high, cur) +
-        ' · 저 ' + axisMoney(c.low, cur) + ' · 종 <b>' + axisMoney(c.close, cur) + '</b>' +
-        (info ? ' · 거래량 ' + compact(info.v) + (info.r ? ' (' + info.r + '배)' : '') : '');
+      legend.innerHTML = esc(c.time) + '  시 ' + pxFmt(c.open) + ' · 고 ' + pxFmt(c.high) +
+        ' · 저 ' + pxFmt(c.low) + ' · 종 <b>' + pxFmt(c.close) + '</b>' +
+        (info && info.v ? ' · 거래량 ' + compact(info.v) + (info.r ? ' (' + info.r + '배)' : '') : '');
     };
     const candleByTime = {};
     S.candles.forEach((c) => { candleByTime[c.time] = c; });
@@ -1554,11 +1779,19 @@
       const w = el.clientWidth;
       if (!w) return;
       chart.applyOptions({ width: w });
-      volChart.applyOptions({ width: w });
+      if (volChart) volChart.applyOptions({ width: w });
       if (rsiChart) rsiChart.applyOptions({ width: w });
     });
     ro.observe(el);
     state.ro = ro;
+  }
+
+  function currentHist() {
+    if (state.market === 'fx') {
+      const it = fxItem(state.arg);
+      return it ? (state.hist[it.hist] || null) : null;
+    }
+    return state.hist[state.arg] || null;
   }
 
   /* ---------------------------------------------------------------- search */
@@ -1581,6 +1814,7 @@
       const m = marketOf(mk);
       Object.keys(m.stocks).forEach((k) => all.push(m.stocks[k]));
     });
+    fxList().forEach((it) => all.push(Object.assign({}, it, { fx: true })));
     const hit = all.filter((s) => {
       if (!query) return true;
       return s.name.toLowerCase().includes(query) ||
@@ -1594,15 +1828,18 @@
     }
     const shown = hit.slice(0, 200);
     let html = '';
-    ['us', 'kr'].forEach((mk) => {
-      const all = hit.filter((s) => s.market === mk);
-      const list = shown.filter((s) => s.market === mk);
+    ['us', 'kr', 'fx'].forEach((mk) => {
+      const all = hit.filter((s) => (s.market || 'us') === mk);
+      const list = shown.filter((s) => (s.market || 'us') === mk);
       if (!list.length) return;
-      html += '<div class="market-sep">' + (mk === 'us' ? '🇺🇸 미국장' : '🇰🇷 국장') + ' · ' + all.length + '</div>';
-      html += list.map((s) => '<button class="row" style="width:100%;text-align:left" data-search-pick="' + esc(s.symbol) + '">' +
-        '<div class="rname"><div class="n1">' + esc(s.name) + (s.golden_zone ? ' <span class="chip gz">골든존</span>' : '') + '</div>' +
-        '<div class="n2">' + esc(s.symbol) + ' · ' + (s.sector || (mk === 'us' ? '미국' : '한국')) + '</div></div>' +
-        '<div class="rprice"><div class="p1">' + money(s.price, s.currency) + '</div>' +
+      const label = mk === 'us' ? '🇺🇸 미국장' : (mk === 'kr' ? '🇰🇷 국장' : '💱 환율');
+      html += '<div class="market-sep">' + label + ' · ' + all.length + '</div>';
+      html += list.map((s) => '<button class="row" style="width:100%;text-align:left" data-search-pick="' + esc(s.fx ? s.code : s.symbol) + '">' +
+        '<div class="rname"><div class="n1">' + esc(s.name) + (s.golden_zone ? ' <span class="chip gz">골든존</span>' : '') +
+          (s.fx ? ' <span class="chip ' + fxSignalCls(fxSignalOf(s).key) + '">' + esc(fxSignalOf(s).label) + '</span>' : '') + '</div>' +
+        '<div class="n2">' + esc(s.fx ? (s.unit + ' · ' + s.symbol) : s.symbol) + ' · ' +
+          esc(s.fx ? '환율' : (s.sector || (mk === 'us' ? '미국' : '한국'))) + '</div></div>' +
+        '<div class="rprice"><div class="p1">' + (s.fx ? moneyFx(s.price) : money(s.price, s.currency)) + '</div>' +
         '<div class="p2 ' + pctCls(s.change_pct) + '">' + pct(s.change_pct) + '</div></div></button>').join('');
     });
     box.innerHTML = html;
@@ -1642,16 +1879,20 @@
       }
       if (t.dataset.search) { openSearch(''); return; }
       if (t.dataset.searchPick) {
-        const s = findStock(t.dataset.searchPick);
+        const key = t.dataset.searchPick;
         closeSearch();
-        if (s) go(href(s.market, 'stock', s.symbol));
+        const s = findStock(key);
+        if (s) { go(href(s.market, 'stock', s.symbol)); return; }
+        const it = fxItem(key);
+        if (it) go(href('fx', 'rate', it.code));
         return;
       }
       if (t.dataset.chart) {
         document.querySelectorAll('.chart-tab').forEach((b) => b.classList.toggle('on', b === t));
         chartState.mode = t.dataset.chart === 'week' ? 'week' : 'day';
         const el = document.getElementById('chart');
-        if (el && state.hist[state.arg]) drawChart(el, state.hist[state.arg], state.arg);
+        const h = currentHist();
+        if (el && h) drawChart(el, h, state.arg);
         return;
       }
       if (t.dataset.tg) {
@@ -1659,7 +1900,8 @@
         chartState[k] = !chartState[k];
         t.classList.toggle('on', chartState[k]);
         const el = document.getElementById('chart');
-        if (el && state.hist[state.arg]) drawChart(el, state.hist[state.arg], state.arg);
+        const h = currentHist();
+        if (el && h) drawChart(el, h, state.arg);
         return;
       }
       if (t.dataset.go) {
