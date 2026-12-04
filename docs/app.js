@@ -321,8 +321,8 @@
     if (state.charts) { state.charts.forEach((c) => { try { c.remove(); } catch (e) { /* ignore */ } }); state.charts = null; }
     if (state.chart) { try { state.chart.remove(); } catch (e) {} state.chart = null; }
     if (state.ro) { try { state.ro.disconnect(); } catch (e) {} state.ro = null; }
-    /* 환율 차트는 볼린저밴드를 기본으로 켜 둔다 */
-    if (state.market === 'fx' && state.view === 'rate') chartState.bb = true;
+    /* 환율 차트는 일봉·볼린저밴드를 기본으로 켜 둔다 */
+    if (state.market === 'fx' && state.view === 'rate') { chartState.mode = 'day'; chartState.bb = true; }
     renderTop();
     const app = $('#app');
     let html = '';
@@ -1690,18 +1690,18 @@
 
     /* 볼린저밴드 토글 */
     if (chartState.bb && S.bb.up.length) {
-      const bbUp = chart.addLineSeries({ color: '#a855f7', lineWidth: 1, lineStyle: 2, title: '볼린저 상단', priceLineVisible: false, lastValueVisible: !isFx, crosshairMarkerVisible: false, priceFormat: pf });
+      const bbUp = chart.addLineSeries({ color: '#a855f7', lineWidth: 1, lineStyle: 2, title: isFx ? '' : '볼린저 상단', priceLineVisible: false, lastValueVisible: !isFx, crosshairMarkerVisible: false, priceFormat: pf });
       bbUp.setData(S.bb.up);
-      const bbMid = chart.addLineSeries({ color: '#7c3aed', lineWidth: 1, title: '중심(20일선)', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: pf });
+      const bbMid = chart.addLineSeries({ color: '#7c3aed', lineWidth: 1, title: isFx ? '' : '중심(20일선)', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: pf });
       bbMid.setData(S.bb.mid);
-      const bbLo = chart.addLineSeries({ color: '#a855f7', lineWidth: 1, lineStyle: 2, title: '볼린저 하단', priceLineVisible: false, lastValueVisible: !isFx, crosshairMarkerVisible: false, priceFormat: pf });
+      const bbLo = chart.addLineSeries({ color: '#a855f7', lineWidth: 1, lineStyle: 2, title: isFx ? '' : '볼린저 하단', priceLineVisible: false, lastValueVisible: !isFx, crosshairMarkerVisible: false, priceFormat: pf });
       bbLo.setData(S.bb.lo);
     }
 
     if (chartState.ma) {
       const ma200 = chart.addLineSeries({
         color: '#f59e0b', lineWidth: 2, priceLineVisible: false, lastValueVisible: !isFx,
-        title: S.isWeek ? '40주선' : '200일선', priceFormat: pf,
+        title: isFx ? '' : (S.isWeek ? '40주선' : '200일선'), priceFormat: pf,
       });
       ma200.setData(S.ma200);
       if (chartState.zone && S.ma200.length) {
