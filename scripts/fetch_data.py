@@ -8,6 +8,7 @@ docs/data/stocks.json 과 docs/data/hist/{symbol}.json 을 만든다.
 - 표준 라이브러리만 사용 (urllib + cookiejar). yfinance 불필요.
 - 무료 API 특성: 15분 지연, 일봉 종가 기준.
 """
+import bisect
 import json
 import math
 import os
@@ -983,10 +984,191 @@ def fx_signal_block(d):
     return {"key": key, "label": label, "note": note, "reasons": buys + sells}
 
 
+# ------------------------------------------------------------------ 금
+OZ_TO_G = 31.1034768   # 1트로이온스 = 31.1034768g (금 시세 환산 기준)
+DON_TO_G = 3.75        # 한국 금 1돈 = 3.75g
+
+
+def _rate_pairs(dh):
+    """USD/KRW 일봉 → 날짜 오름차순 (날짜, 종가) 목록."""
+    pairs = [(t, c) for t, c in zip(dh.get("t") or [], dh.get("c") or []) if c]
+    pairs.sort(key=lambda x: x[0])
+    return pairs
+
+
+def _rate_on(pairs, dates, day, fallback):
+    """해당 날짜(또는 그 직전 거래일)의 USD/KRW."""
+    if not pairs:
+        return fallback
+    i = bisect.bisect_right(dates, day) - 1
+    if i < 0:
+        return pairs[0][1]
+    return pairs[i][1]
+
+
+def _shift_day(day, offset):
+    if not offset:
+        return day
+    try:
+        return (datetime.strptime(day, "%Y-%m-%d") + timedelta(days=offset)).strftime("%Y-%m-%d")
+    except Exception:  # noqa: BLE001
+        return day
+
+
+def convert_hist_krw_g(h, pairs, fallback, day_offset=0, digits=2):
+    """달러/oz OHLC를 그날의 USD/KRW로 나눠 원/g로 환산.
+
+    주봉은 봉 시작일 대신 그 주 마지막 거래일(day_offset=6)의 환율을 써서
+    주중 환율 변동으로 고가·저가가 어긋나는 것을 줄인다.
+    """
+    dates = [p[0] for p in pairs]
+    out = {"t": list(h["t"]), "o": [], "h": [], "l": [], "c": [], "v": []}
+    for i, day in enumerate(h["t"]):
+        rate = _rate_on(pairs, dates, _shift_day(day, day_offset), fallback)
+        k = rate / OZ_TO_G
+        for key in ("o", "h", "l", "c"):
+            v = h[key][i]
+            out[key].append(round(float(v) * k, digits) if v is not None else None)
+        out["v"].append(0)   # 금 선물 거래량은 만기 롤 때문에 왜곡돼 차트에서 쓰지 않는다
+    return out
+
+
+def gold_signal_block(d):
+    """금 신호 — 환율과 같은 기준(RSI·볼린저·200일선)으로 🟢/⚪/🔴만 본다."""
+    price, rsi = d["price"], d["rsi14"]
+    pctb, up, lo, ma200 = d["bb_pct_b"], d["bb_upper"], d["bb_lower"], d["ma200"]
+    buys, sells = [], []
+    if rsi is not None:
+        if rsi <= 30:
+            buys.append(f"RSI {rsi} — 과매도")
+        elif rsi >= 70:
+            sells.append(f"RSI {rsi} — 과열")
+    if lo is not None and (price <= lo * 1.005 or (pctb is not None and pctb <= 5)):
+        buys.append(f"볼린저 하단 근접(%B {pctb if pctb is not None else '–'})")
+    if up is not None and (price >= up * 0.995 or (pctb is not None and pctb >= 95)):
+        sells.append(f"볼린저 상단 근접(%B {pctb if pctb is not None else '–'})")
+    if ma200:
+        dist = (price / ma200 - 1) * 100
+        if dist <= -3:
+            buys.append(f"200일선보다 {dist:.1f}% 아래 — 추세보다 싸다")
+        elif dist >= 8:
+            sells.append(f"200일선보다 +{dist:.1f}% — 단기 급등")
+
+    if buys and not sells:
+        key, label = "buy", "🟢 매수 관심"
+        note = " · ".join(buys) + " — 한 번에 다 사지 말고 나눠 담기 좋은 자리예요."
+    elif sells and not buys:
+        key, label = "sell", "🔴 매도 고려"
+        note = " · ".join(sells) + " — 이미 많이 오른 자리라 추격 매수는 신중하게."
+    elif buys and sells:
+        key, label = "hold", "⚪ 관망(신호 엇갈림)"
+        note = " · ".join(buys + sells) + " — 지표가 서로 반대라 방향을 기다리세요."
+    else:
+        key, label = "hold", "⚪ 관망"
+        note = "RSI·볼린저·200일선 모두 중간 구간 — 급하게 살 자리는 아니에요."
+    return {"key": key, "label": label, "note": note, "reasons": buys + sells}
+
+
+def build_gold(f):
+    """국제 금(GC=F, $/oz)을 원/g로 환산해 지표·차트까지 만든다.
+
+    - 가격: 원/g (1g당 원화)을 기준값으로 쓰고, 1돈(3.75g)·$/oz를 함께 남긴다.
+    - 히스토리: 일봉 2년 + 주봉 5년 모두 원/g. 각 봉은 그날의 USD/KRW로 환산.
+    - 환율 시계열은 5년치를 따로 받아 주봉 5년 구간도 제대로 환산한다.
+    """
+    usd_res = fetch_chart("KRW=X", "5y", "1d")
+    time.sleep(0.06)
+    pairs = _rate_pairs(make_hist(usd_res, 4))
+    if not pairs:
+        raise ValueError("USD/KRW 환율 없음")
+    fallback = pairs[-1][1]
+
+    daily_res = fetch_chart(f["symbol"], "2y", "1d")
+    time.sleep(0.06)
+    usd_d = make_hist(daily_res, 2)          # 달러/oz 일봉
+    if len(usd_d["c"]) < 30:
+        raise ValueError("일봉 부족")
+    dh = convert_hist_krw_g(usd_d, pairs, fallback, 0)
+    closes, opens = dh["c"], dh["o"]
+    d = build_indicators(closes, dh["h"], dh["l"], dh["v"], opens)
+    prev_close = closes[-2] if len(closes) > 1 else d["price"]
+    change = d["price"] - prev_close
+    change_pct = (change / prev_close * 100) if prev_close else 0.0
+    sig = gold_signal_block(d)
+
+    # 국제 시세($/oz) 쪽 등락 — 원/g 등락과 구분해서 보여준다
+    oz_now = usd_d["c"][-1]
+    oz_prev = usd_d["c"][-2] if len(usd_d["c"]) > 1 else oz_now
+    oz_chg = (oz_now / oz_prev - 1) * 100 if oz_prev else 0.0
+    rate_now = _rate_on(pairs, [p[0] for p in pairs], usd_d["t"][-1], fallback) \
+        if usd_d["t"] else fallback
+
+    try:
+        wk_res = fetch_chart(f["symbol"], "5y", "1wk")
+        time.sleep(0.06)
+        wh = convert_hist_krw_g(make_hist(wk_res, 2), pairs, fallback, 6)
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! gold weekly {f['code']}: {e}")
+        wh = {"t": [], "o": [], "h": [], "l": [], "c": [], "v": []}
+
+    bbs = bollinger_series(dh["c"], 20, 2.0)
+    for k, arr in (("bb_upper", bbs["upper"]), ("bb_mid", bbs["mid"]), ("bb_lower", bbs["lower"])):
+        dh[k] = [round(v, 2) if v is not None else None for v in arr]
+    dh["rsi14"] = rsi_series(dh["c"], 14)
+    if wh.get("c"):
+        wh["rsi14"] = rsi_series(wh["c"], 14)
+
+    os.makedirs(HIST_DIR, exist_ok=True)
+    with open(os.path.join(HIST_DIR, f"{f['hist']}.json"), "w", encoding="utf-8") as fp:
+        json.dump({"symbol": f["hist"], "kind": "gold", "code": f["code"],
+                   "currency": "KRW", "unit": f["unit"],
+                   "oz_to_g": OZ_TO_G, "don_to_g": DON_TO_G,
+                   "daily": dh, "weekly": wh}, fp,
+                  ensure_ascii=False, separators=(",", ":"))
+
+    item = {
+        "code": f["code"], "symbol": f["symbol"], "hist": f["hist"],
+        "name": f["name"], "name_en": "Gold Futures", "unit": f["unit"],
+        "emoji": f["emoji"], "desc": f["desc"], "kind": "gold",
+        "currency": "KRW", "market": "fx",
+        "price": round(d["price"], 2),
+        "price_g": round(d["price"], 2),
+        "price_don": round(d["price"] * DON_TO_G, 0),
+        "price_oz": round(oz_now, 2),
+        "price_oz_krw": round(oz_now * rate_now, 0),
+        "oz_change_pct": round(oz_chg, 2),
+        "usdkrw": round(rate_now, 2),
+        "as_of": usd_d["t"][-1] if usd_d["t"] else None,
+        "prev_close": round(prev_close, 2),
+        "change": round(change, 2),
+        "change_pct": round(change_pct, 2),
+        "day_high": round(dh["h"][-1], 2),
+        "day_low": round(dh["l"][-1], 2),
+        "ma20": d["ma20"], "ma60": d["ma60"], "ma200": d["ma200"],
+        "ma200_dist_pct": (round((d["price"] / d["ma200"] - 1) * 100, 1)
+                           if d["ma200"] else None),
+        "rsi14": d["rsi14"], "rsi_state": d["rsi_state"],
+        "rsi_state_key": d["rsi_state_key"],
+        "high52": d["high52"], "low52": d["low52"], "pos52": d["pos52"],
+        "bb_upper": round(d["bb_upper"], 2) if d["bb_upper"] is not None else None,
+        "bb_mid": round(d["bb_mid"], 2) if d["bb_mid"] is not None else None,
+        "bb_lower": round(d["bb_lower"], 2) if d["bb_lower"] is not None else None,
+        "bb_pos": d["bb_pos"], "bb_pos_key": d["bb_pos_key"], "bb_pct_b": d["bb_pct_b"],
+        "chg5": d["chg5"],
+        "signal": sig,
+        "updated_at": (daily_res.get("meta") or {}).get("regularMarketTime"),
+    }
+    print(f"[{f['code']}] 금 {d['price']:,.0f}원/g · 한 돈 {item['price_don']:,.0f}원 · "
+          f"${oz_now:,.2f}/oz ({change_pct:+.2f}%) RSI={d['rsi14']} → {sig['label']}")
+    return item
+
+
 def build_fx():
-    """달러·엔화·유로 환율과 지표(200일선·볼린저·RSI·52주)."""
+    """달러·엔화·유로 환율 + 금(원/g)과 지표(200일선·볼린저·RSI·52주)."""
     items, errors = {}, []
-    for i, f in enumerate(FX, 1):
+    golds = [f for f in FX if f.get("kind") == "gold"]
+    fx_only = [f for f in FX if f.get("kind") != "gold"]
+    for i, f in enumerate(fx_only, 1):
         try:
             daily_res = fetch_chart(f["symbol"], "2y", "1d")
             time.sleep(0.06)
@@ -1047,11 +1229,20 @@ def build_fx():
                 "signal": sig,
                 "updated_at": (daily_res.get("meta") or {}).get("regularMarketTime"),
             }
-            print(f"[{i}/{len(FX)}] {f['code']} {f['name']} {d['price']:,.2f}원 "
+            print(f"[{i}/{len(fx_only)}] {f['code']} {f['name']} {d['price']:,.2f}원 "
                   f"({change_pct:+.2f}%) RSI={d['rsi14']} → {sig['label']}")
         except Exception as e:  # noqa: BLE001
             errors.append(f"{f['code']}: {type(e).__name__} {e}")
-            print(f"[{i}/{len(FX)}] !! {f['code']} FAILED: {e}")
+            print(f"[{i}/{len(fx_only)}] !! {f['code']} FAILED: {e}")
+        time.sleep(0.05)
+
+    # 금 — 국제 금($/oz) × USD/KRW ÷ 31.1035 = 원/g
+    for f in golds:
+        try:
+            items[f["code"]] = build_gold(f)
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{f['code']}: {type(e).__name__} {e}")
+            print(f"[!!] {f['code']} FAILED: {e}")
         time.sleep(0.05)
     return items, errors
 
@@ -1069,14 +1260,14 @@ def main():
             result = json.load(f)
         result.setdefault("meta", {})["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         result["meta"]["generated_at_kst"] = datetime.now(timezone(timedelta(hours=9))).strftime("%Y-%m-%d %H:%M KST")
-        print("== 💱 환율 ==")
+        print("== 💱 환율·금 ==")
         fx_items, fx_errors = build_fx()
-        result["fx"] = {"label": "💱 환율", "currency": "KRW", "items": fx_items, "errors": fx_errors}
+        result["fx"] = {"label": "💱 환율·금", "currency": "KRW", "items": fx_items, "errors": fx_errors}
         if (fx_items.get("USD") or {}).get("price"):
             result["meta"]["usd_krw"] = fx_items["USD"]["price"]
         with open(path, "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False, separators=(",", ":"))
-        print(f"저장: {path} · 환율 {len(fx_items)}통화 · {time.time()-t0:.0f}초")
+        print(f"저장: {path} · 환율·금 {len(fx_items)}종 · {time.time()-t0:.0f}초")
         return 1 if fx_errors else 0
 
     result = {
@@ -1119,11 +1310,11 @@ def main():
         print(f"  {key}: {len(stocks)}종목 성공 / {len(errors)}실패")
 
     # 달러·엔화·유로 환율 (지표·차트 포함)
-    print("== 💱 환율 ==")
+    print("== 💱 환율·금 ==")
     fx_items, fx_errors = build_fx()
-    result["fx"] = {"label": "💱 환율", "currency": "KRW",
+    result["fx"] = {"label": "💱 환율·금", "currency": "KRW",
                      "items": fx_items, "errors": fx_errors}
-    print(f"  fx: {len(fx_items)}통화 성공 / {len(fx_errors)}실패")
+    print(f"  fx: {len(fx_items)}종(환율+금) 성공 / {len(fx_errors)}실패")
 
     # 달러/원 — 환율 탭 값 우선, 실패 시 지수 스트립 값으로 대체
     fx = (fx_items.get("USD") or {}).get("price")
@@ -1138,7 +1329,7 @@ def main():
     with open(path, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, separators=(",", ":"))
     total = sum(len(result["markets"][k]["stocks"]) for k in result["markets"])
-    print(f"\n저장: {path} ({os.path.getsize(path)/1024:.0f}KB) · 총 {total}종목 + 환율 {len(fx_items)}통화 · {time.time()-t0:.0f}초")
+    print(f"\n저장: {path} ({os.path.getsize(path)/1024:.0f}KB) · 총 {total}종목 + 환율·금 {len(fx_items)}종 · {time.time()-t0:.0f}초")
     errs = [e for k in result["markets"] for e in result["markets"][k]["errors"]] + fx_errors
     if errs:
         print("실패:", errs[:10])

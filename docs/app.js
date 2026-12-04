@@ -59,6 +59,16 @@
     if (v == null || Number.isNaN(Number(v))) return '–';
     return (v > 0 ? '+' : '') + group3(fixed(v, 2)) + '원';
   }
+  /* 금 — 기준값이 원/g이라 소수점 없이 보여준다 */
+  function isGold(it) { return !!it && it.kind === 'gold'; }
+  function num0(v) {
+    if (v == null || Number.isNaN(Number(v))) return '–';
+    return group3(String(Math.round(Number(v))));
+  }
+  function goldOz(v) {
+    if (v == null || Number.isNaN(Number(v))) return '–';
+    return '$' + group3(fixed(v, 2));
+  }
 
   function group3(s) {
     const neg = s.charAt(0) === '-';
@@ -226,7 +236,7 @@
     const el = $('#clockLine');
     if (!el || !state.data) return;
     if (state.market === 'fx') {
-      el.innerHTML = '<span class="dot open"></span><b>💱 환율 시장</b>' +
+      el.innerHTML = '<span class="dot open"></span><b>💱 환율·금 시장</b>' +
         ' <span>· 주중 24시간 거래</span><span>(' + esc((state.data.meta.generated_at_kst || '').replace(' KST', '')) + ' 갱신)</span>' +
         '<span style="flex-basis:100%;color:#9aa1ad;font-size:10.5px">야후 파이낸스 고시 · 약 15분 지연 · 실제 환전에는 은행 스프레드가 붙습니다</span>';
       return;
@@ -371,8 +381,8 @@
     if (isFx) {
       const list = fxList();
       strip.innerHTML = list.length ? list.map((it) =>
-        '<div class="ix"><div class="ix-name">' + esc(it.emoji + ' ' + it.unit) + '</div>' +
-        '<div class="ix-price">' + esc(moneyFx(it.price)) + '</div>' +
+        '<div class="ix"><div class="ix-name">' + esc(isGold(it) ? (it.emoji + ' ' + it.name + ' ' + it.unit) : (it.emoji + ' ' + it.unit)) + '</div>' +
+        '<div class="ix-price">' + esc(isGold(it) ? (num0(it.price) + '원') : moneyFx(it.price)) + '</div>' +
         '<div class="ix-chg ' + pctCls(it.change_pct) + '">' + pct(it.change_pct) + '</div></div>').join('')
         : '';
       return;
@@ -488,12 +498,42 @@
 
   function fxRangeBar(it) {
     const pos = it.pos52 == null ? 50 : clamp(it.pos52, 0, 100);
+    const mv = (v) => (isGold(it) ? num0(v) + '원' : moneyFx(v));
     return '<div class="fx-range">' +
       '<div class="bar"><span class="mark" style="left:' + pos + '%"></span></div>' +
-      '<div class="lbl"><span>52주 최저 ' + moneyFx(it.low52) + '</span>' +
+      '<div class="lbl"><span>52주 최저 ' + mv(it.low52) + '</span>' +
         '<span>현재 ' + (it.pos52 == null ? '–' : it.pos52 + '%') + '</span>' +
-        '<span>최고 ' + moneyFx(it.high52) + '</span></div>' +
+        '<span>최고 ' + mv(it.high52) + '</span></div>' +
     '</div>';
+  }
+
+  /* 금 카드 — 1g 원화를 크게, 한 돈·국제 $/oz를 보조로 */
+  function goldCard(it) {
+    const sig = fxSignalOf(it);
+    const dist = it.ma200_dist_pct == null ? '–' :
+      (it.ma200_dist_pct > 0 ? '+' : '') + it.ma200_dist_pct + '%';
+    return '<button class="fxcard goldcard" data-go="' + href('fx', 'rate', it.code) + '">' +
+      '<div class="fxcard-top">' +
+        '<div class="fxcard-l">' +
+          '<div class="fxcard-name">' + it.emoji + ' ' + esc(it.name) +
+            ' <span class="fxcard-unit">' + esc(it.unit) + ' · 국제 시세</span></div>' +
+          '<div class="fxcard-sig"><span class="chip ' + fxSignalCls(sig.key) + '">' + esc(sig.label) + '</span></div>' +
+        '</div>' +
+        '<div class="fxcard-r">' +
+          '<div class="fxcard-px">' + num0(it.price) + '<span class="won">원/g</span></div>' +
+          '<div class="pct ' + pctCls(it.change_pct) + '">' + pct(it.change_pct) +
+            ' <span class="fxcard-diff">' + (it.change > 0 ? '+' : '') + num0(it.change) + '원</span></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="gold-sub">' +
+        '<span>한 돈(3.75g) <b>' + num0(it.price_don) + '원</b></span>' +
+        '<span>국제 <b>' + goldOz(it.price_oz) + '/oz</b></span>' +
+      '</div>' +
+      '<div class="fxcard-meta">RSI ' + (it.rsi14 == null ? '–' : it.rsi14) +
+        ' · 200일선 ' + esc(dist) + ' · ' + esc(fxBbTxt(it)) + '</div>' +
+      fxRangeBar(it) +
+      '<div class="chev-line">일봉·주봉 차트 · 200일선 · 볼린저 · RSI 보기 <span class="chev">›</span></div>' +
+    '</button>';
   }
 
   function viewFxHome() {
@@ -506,12 +546,13 @@
     const holdN = list.length - buyN - sellN;
 
     let html = '<div class="card" style="padding:12px 14px">' +
-      '<div style="font-size:13.5px;font-weight:700;letter-spacing:-.2px">💱 달러·엔화·유로 — 지금 환전할 자리인지 한눈에</div>' +
+      '<div style="font-size:13.5px;font-weight:700;letter-spacing:-.2px">💱 달러·엔화·유로·금 — 지금 환전·금 사기 좋은 자리인지 한눈에</div>' +
       '<div class="hint" style="margin-top:3px">🟢 매수 관심 <b>' + buyN + '</b> · 🔴 매도 고려 <b>' + sellN +
         '</b> · ⚪ 관망 <b>' + holdN + '</b> · 기준: RSI(14) · 볼린저밴드 · 200일선</div>' +
     '</div>';
 
     html += '<div class="fxlist">' + list.map((it) => {
+      if (isGold(it)) return goldCard(it);
       const sig = fxSignalOf(it);
       const dist = it.ma200_dist_pct == null ? '–' :
         (it.ma200_dist_pct > 0 ? '+' : '') + it.ma200_dist_pct + '%';
@@ -541,6 +582,7 @@
       '<div class="kv"><span class="k">⚪ 관망</span><span class="v">그 사이 — 급하지 않으면 기다리기</span></div>' +
       '<div class="hint" style="margin-top:8px;line-height:1.6">환율이 <b>내려가면 원화가 강해진 것</b>이라 달러·엔을 사기 좋은 자리, ' +
       '<b>올라가면 원화가 약해진 것</b>이라 이미 산 달러를 일부 환전할 자리입니다. 주식과 반대로 읽으면 헷갈리니 숫자보다 신호를 보세요.</div>' +
+      '<div class="hint" style="margin-top:6px;line-height:1.6">🥇 <b>금</b>도 같은 신호를 씁니다. 다만 국제 금($/oz)을 <b>1g당 원화</b>로 바꿔 보여주고, 카드마다 <b>한 돈(3.75g)</b> 환산가를 같이 적었습니다.</div>' +
     '</div>';
 
     html += '<div class="card"><h3>💡 토스뱅크 외화통장으로 소액 환테크</h3>' +
@@ -560,6 +602,7 @@
   function viewFxDetail(code) {
     const it = fxItem(code);
     if (!it) return '<div class="empty">환율을 찾을 수 없습니다.</div>';
+    if (isGold(it)) return viewGoldDetail(it);
     const sig = fxSignalOf(it);
     const cur = 'KRW';
     const dist = it.ma200_dist_pct == null ? null : it.ma200_dist_pct;
@@ -642,6 +685,103 @@
       '· <b>숫자가 커지면</b> 원화가 약해진 것 — 달러·엔이 비싸졌다는 뜻입니다.<br>' +
       '· <b>숫자가 작아지면</b> 원화가 강해진 것 — 사기 좋은 자리일 수 있습니다.<br>' +
       '· 신호는 RSI·볼린저·200일선을 함께 본 참고값이고, 실제 환전 환율은 은행 스프레드 때문에 다릅니다.' +
+    '</div></div>';
+
+    html += '<div class="card"><div class="hint">' + esc((state.data.meta && state.data.meta.disclaimer) || '') + '</div></div>';
+    return html;
+  }
+
+  /* 금 상세 — 원/g 기준 + 한 돈·국제 $/oz 보조 */
+  function viewGoldDetail(it) {
+    const sig = fxSignalOf(it);
+    const dist = it.ma200_dist_pct;
+    const up = (v) => (v > 0 ? '+' : '') + num0(v) + '원';
+    const stamp = (state.data.meta && state.data.meta.generated_at_kst || '').replace(' KST', '');
+
+    let html = '<div class="pagehead"><button class="backbtn" data-go="' + href('fx', 'home') + '">‹</button>' +
+      '<div><h2>🥇 금</h2><div class="ph-sub">국제 금 선물(COMEX) ' + esc(it.symbol) + ' → 원화 1g 환산</div></div></div>';
+
+    html += '<div class="stock-head">' +
+      '<div class="sh-top"><div class="sh-title">' +
+        '<div class="sh-name">🥇 금 <span style="font-size:12px;font-weight:700;color:#8b93a1">1g</span></div>' +
+        '<div class="sh-tick">' + esc(it.symbol) + ' · $/oz ÷ 31.1035 × USD/KRW</div>' +
+      '</div></div>' +
+      '<div class="sh-price"><span class="big">' + num0(it.price) + '원/g</span>' +
+        '<span class="diff ' + pctCls(it.change_pct) + '">' + pct(it.change_pct) + '</span></div>' +
+      '<div class="sh-krw">전일 ' + num0(it.prev_close) + '원/g · ' + up(it.change) + ' · ' +
+        (it.as_of ? '국제 ' + esc(it.as_of) + ' 종가 · ' : '') + esc(stamp) + ' 갱신</div>' +
+      '<div class="gold-sub">' +
+        '<span>한 돈(3.75g) <b>' + num0(it.price_don) + '원</b></span>' +
+        '<span>국제 <b>' + goldOz(it.price_oz) + '/oz</b> ' +
+          '<span class="' + pctCls(it.oz_change_pct) + '">' + pct(it.oz_change_pct) + '</span></span>' +
+      '</div>' +
+      '<div class="sh-tags">' +
+        '<span class="chip ' + fxSignalCls(sig.key) + '">' + esc(sig.label) + '</span>' +
+        '<span class="tag rsi ' + (it.rsi_state_key || 'na') + '">RSI ' + (it.rsi14 == null ? '–' : it.rsi14) +
+          ' · ' + esc(it.rsi_state || '–') + '</span>' +
+        (it.bb_pos_key === 'hot' ? '<span class="tag bbhot">📈 ' + esc(it.bb_pos) + '</span>' :
+          (it.bb_pos_key === 'cold' ? '<span class="tag bbcold">📉 ' + esc(it.bb_pos) + '</span>' : '')) +
+        (dist != null ? '<span class="tag">200일선 ' + (dist > 0 ? '+' : '') + dist + '%</span>' : '') +
+      '</div>' +
+      '<div class="range52"><div class="lbl"><span>52주 최저 ' + num0(it.low52) + '원</span><span>52주 최고 ' + num0(it.high52) + '원</span></div>' +
+        '<div class="bar"><span class="mark" style="left:' + (it.pos52 == null ? 50 : clamp(it.pos52, 0, 100)) + '%"></span></div>' +
+        '<div class="lbl"><span>현재 위치 ' + (it.pos52 == null ? '–' : it.pos52 + '%') + '</span>' +
+          '<span>오늘 ' + num0(it.day_low) + ' ~ ' + num0(it.day_high) + '원</span></div>' +
+      '</div>' +
+    '</div>';
+
+    html += '<div class="fxsig ' + fxSignalCls(sig.key) + '">' +
+      '<div class="fxsig-t">' + esc(sig.label) + '</div>' +
+      '<div class="fxsig-n">' + esc(sig.note || '') + '</div>' +
+      '<div class="fxsig-hint">' + (sig.key === 'buy'
+        ? '🟢 싸진 자리 — 한 번에 다 사지 말고 3~5번 나눠 담기'
+        : (sig.key === 'sell'
+          ? '🔴 비싼 자리 — 갖고 있다면 일부만 팔고 더 오르는지 보기'
+          : '⚪ 중간 — 급하지 않으면 조금 더 기다리기')) + '</div>' +
+    '</div>';
+
+    html += '<div class="card"><h3>📊 금 지표 (1g 원화 기준)</h3>' +
+      '<div class="kv"><span class="k">현재 / 전일</span><span class="v">' + num0(it.price) + '원 / ' + num0(it.prev_close) + '원</span></div>' +
+      '<div class="kv"><span class="k">한 돈(3.75g)</span><span class="v">' + num0(it.price_don) + '원</span></div>' +
+      '<div class="kv"><span class="k">국제 시세</span><span class="v">' + goldOz(it.price_oz) + '/oz ' +
+        '<span class="' + pctCls(it.oz_change_pct) + '">' + pct(it.oz_change_pct) + '</span> · 환율 ' + num0(it.usdkrw) + '원</span></div>' +
+      '<div class="kv"><span class="k">200일선 (골든선)</span><span class="v">' + num0(it.ma200) +
+        (dist != null ? ' (' + (dist > 0 ? '+' : '') + dist + '%)' : '') + '</span></div>' +
+      '<div class="kv"><span class="k">60일선 / 20일선</span><span class="v">' + num0(it.ma60) + ' / ' + num0(it.ma20) + '</span></div>' +
+      '<div class="kv"><span class="k">RSI(14)</span><span class="v">' + (it.rsi14 == null ? '–' : it.rsi14) +
+        ' <span class="chip rsi ' + esc(it.rsi_state_key || 'na') + '">' + esc(it.rsi_state || '–') + '</span></span></div>' +
+      '<div class="kv"><span class="k">볼린저 상단 / 중심 / 하단</span><span class="v">' + num0(it.bb_upper) + ' / ' +
+        num0(it.bb_mid) + ' / ' + num0(it.bb_lower) + '</span></div>' +
+      '<div class="kv"><span class="k">밴드 위치(%B)</span><span class="v">' +
+        (it.bb_pct_b == null ? '–' : it.bb_pct_b + ' <span class="hint">(0=하단, 100=상단)</span>') + '</span></div>' +
+      '<div class="kv"><span class="k">52주 최저 ~ 최고</span><span class="v">' + num0(it.low52) + ' ~ ' + num0(it.high52) + '원</span></div>' +
+      '<div class="kv"><span class="k">최근 5일 등락</span><span class="v ' + pctCls(it.chg5) + '">' +
+        (it.chg5 == null ? '–' : (it.chg5 > 0 ? '+' : '') + it.chg5 + '%') + '</span></div>' +
+    '</div>';
+
+    html += '<div class="card chartcard">' +
+      '<div class="chart-toolbar">' +
+        '<div class="seg"><button class="chart-tab on" data-chart="day">일봉</button><button class="chart-tab" data-chart="week">주봉</button></div>' +
+        '<div class="toggles">' +
+          '<button class="tg on" data-tg="ma">200일선</button>' +
+          '<button class="tg on" data-tg="zone">±3% 밴드</button>' +
+          '<button class="tg bb' + (chartState.bb ? ' on' : '') + '" data-tg="bb">볼린저밴드</button>' +
+          '<button class="tg rsi' + (chartState.rsi ? ' on' : '') + '" data-tg="rsi">RSI</button>' +
+        '</div>' +
+      '</div>' +
+      '<div id="chart"></div>' +
+      '<div class="legend" id="chartLegend">불러오는 중…</div>' +
+      '<div class="legend rsi-legend" id="rsiLegend"' + (chartState.rsi ? '' : ' hidden') + '>RSI(14) 불러오는 중…</div>' +
+      '<div class="chart-note">🟠 200일선 · 🟣 볼린저밴드(20일 ±2표준편차) · 아래 RSI 패널의 70은 과열, 30은 과매도 기준선입니다. ' +
+        '세로축 숫자는 모두 <b>1g당 원화(원/g)</b>이고, 주봉은 200일선을 40주선·RSI를 주봉 14주 기준으로 환산합니다.</div>' +
+    '</div>';
+
+    html += '<div class="card"><h3>📌 이 금 시세 보는 법</h3><div class="hint" style="line-height:1.7">' +
+      esc(it.desc) + '<br><br>' +
+      '· <b>1g 원화 = 국제 금($/oz) ÷ 31.1035 × 달러/원</b> — 환율이 오르면 국제 금값이 그대로여도 원화 금값은 올라갑니다.<br>' +
+      '· <b>1돈 = 3.75g</b>. 금방 가격에는 부가세·디자인·가공비가 붙어서 여기 숫자와 차이가 있습니다.<br>' +
+      '· <b>숫자가 커지면</b> 금이 비싸진 것 — 신호(🟢/⚪/🔴)와 차트 위치를 같이 보세요.<br>' +
+      '· 신호는 RSI·볼린저·200일선을 함께 본 참고값이고, 금 선물은 만기 롤이 있어 거래량 패널은 그리지 않습니다.' +
     '</div></div>';
 
     html += '<div class="card"><div class="hint">' + esc((state.data.meta && state.data.meta.disclaimer) || '') + '</div></div>';
@@ -1575,10 +1715,12 @@
     if (!S) { el.innerHTML = '<div class="empty">차트 데이터가 없습니다.</div>'; return; }
     const cur = S.cur;
     const isKR = cur === 'KRW';
-    const isFx = hist.kind === 'fx';
-    /* 환율은 거래량이 없어 거래량 패널을 만들지 않는다 */
+    const isFx = hist.kind === 'fx' || hist.kind === 'gold';
+    const isGoldHist = hist.kind === 'gold';
+    /* 환율·금은 거래량이 없어 거래량 패널을 만들지 않는다 */
     const hasVol = S.vol.bars.some((b) => b.value > 0);
-    const pxFmt = (v) => (isFx ? group3(fixed(v, 2)) : axisMoney(v, cur));
+    const pxFmt = (v) => (isGoldHist ? group3(String(Math.round(Number(v))))
+      : (isFx ? group3(fixed(v, 2)) : axisMoney(v, cur)));
     const elf = window.LightweightCharts;
     if (!elf) { el.innerHTML = '<div class="empty">차트 라이브러리를 불러오지 못했습니다.</div>'; return; }
 
@@ -1641,7 +1783,11 @@
     state.chart = chart;
     state.charts = [chart].concat(volChart ? [volChart] : []).concat(rsiChart ? [rsiChart] : []);
 
-    const pf = { type: 'price', precision: isFx ? 2 : (isKR ? 0 : 2), minMove: isFx ? 0.01 : (isKR ? 1 : 0.01) };
+    const pf = {
+      type: 'price',
+      precision: isGoldHist ? 0 : (isFx ? 2 : (isKR ? 0 : 2)),
+      minMove: isGoldHist ? 1 : (isFx ? 0.01 : (isKR ? 1 : 0.01)),
+    };
 
     /* 거래량 패널 — 20일 평균 2배 이상 터진 날은 주황색 */
     if (volChart) {
@@ -1821,6 +1967,7 @@
       if (!query) return true;
       return s.name.toLowerCase().includes(query) ||
         s.symbol.toLowerCase().includes(query) ||
+        (s.code || '').toLowerCase().includes(query) ||
         (s.name_en || '').toLowerCase().includes(query);
     }).sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct));
 
@@ -1834,14 +1981,14 @@
       const all = hit.filter((s) => (s.market || 'us') === mk);
       const list = shown.filter((s) => (s.market || 'us') === mk);
       if (!list.length) return;
-      const label = mk === 'us' ? '🇺🇸 미국장' : (mk === 'kr' ? '🇰🇷 국장' : '💱 환율');
+      const label = mk === 'us' ? '🇺🇸 미국장' : (mk === 'kr' ? '🇰🇷 국장' : '💱 환율·금');
       html += '<div class="market-sep">' + label + ' · ' + all.length + '</div>';
       html += list.map((s) => '<button class="row" style="width:100%;text-align:left" data-search-pick="' + esc(s.fx ? s.code : s.symbol) + '">' +
         '<div class="rname"><div class="n1">' + esc(s.name) + (s.golden_zone ? ' <span class="chip gz">골든존</span>' : '') +
           (s.fx ? ' <span class="chip ' + fxSignalCls(fxSignalOf(s).key) + '">' + esc(fxSignalOf(s).label) + '</span>' : '') + '</div>' +
         '<div class="n2">' + esc(s.fx ? (s.unit + ' · ' + s.symbol) : s.symbol) + ' · ' +
-          esc(s.fx ? '환율' : (s.sector || (mk === 'us' ? '미국' : '한국'))) + '</div></div>' +
-        '<div class="rprice"><div class="p1">' + (s.fx ? moneyFx(s.price) : money(s.price, s.currency)) + '</div>' +
+          esc(s.fx ? (isGold(s) ? '금' : '환율') : (s.sector || (mk === 'us' ? '미국' : '한국'))) + '</div></div>' +
+        '<div class="rprice"><div class="p1">' + (isGold(s) ? (num0(s.price) + '원/g') : (s.fx ? moneyFx(s.price) : money(s.price, s.currency))) + '</div>' +
         '<div class="p2 ' + pctCls(s.change_pct) + '">' + pct(s.change_pct) + '</div></div></button>').join('');
     });
     box.innerHTML = html;

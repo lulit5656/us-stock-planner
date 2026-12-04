@@ -359,6 +359,10 @@ h1,h2,h3,h4,p{margin:0}
 .fxcard-r .pct{font-size:11.5px;margin-top:2px}
 .fxcard-diff{font-weight:700;opacity:.8;font-size:10.5px}
 .fxcard-meta{font-size:11px;color:#8b93a1;margin-top:8px}
+.gold-sub{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:7px;font-size:11.5px;color:#6b7280}
+.gold-sub b{color:#111827;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.2px}
+.goldcard .fxcard-px{color:#92400e}
+.goldcard .fxcard-name{color:#7c2d12}
 .chev-line{font-size:10.5px;color:#9aa1ad;margin-top:8px;display:flex;justify-content:space-between;align-items:center}
 .fx-range{margin-top:7px}
 .fx-range .bar{height:6px;border-radius:3px;background:linear-gradient(90deg,#dbeafe,#e5e7eb 50%,#fee2e2);position:relative}

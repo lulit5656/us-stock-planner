@@ -57,6 +57,9 @@ FX = [
     {"code": "EUR", "symbol": "EURKRW=X", "hist": "FX_EUR", "name": "유로",
      "unit": "1유로", "mult": 1, "emoji": "🇪🇺",
      "desc": "유럽 20개국 공용 통화. 달러와 반대로 움직이는 때가 있어 달러·엔과 나눠 담는 분산용으로 봅니다."},
+    {"code": "GOLD", "symbol": "GC=F", "hist": "FX_GOLD", "name": "금", "kind": "gold",
+     "unit": "1g", "mult": 1, "emoji": "🥇",
+     "desc": "국제 금 선물(COMEX, GC=F)을 원화 1g 가격으로 환산한 값입니다. 국제 시세($/oz)와 달러·원 환율을 함께 반영해서, 환율이 오르면 같은 금값이라도 원화 금값은 더 올라갑니다."},
 ]
 
 INDICES = {
