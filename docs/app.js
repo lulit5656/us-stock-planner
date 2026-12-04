@@ -547,7 +547,8 @@
       '· 한 번에 다 바꾸지 말고 <b>3~5번 나눠서</b> 환전하면 평균 단가를 낮출 수 있어요.<br>' +
       '· 신호가 🟢일 때 조금씩 담고, 🔴일 때 일부 환전하는 식으로 씁니다.<br>' +
       '· 앱에 보이는 <b>환전 환율에는 은행 스프레드(수수료)가 붙어</b> 여기 고시 환율과 조금 달라요. 우대율을 꼭 확인하세요.<br>' +
-      '· 엔화는 <b>100엔당 원화</b>로 표시합니다(예: 814.50원 = 100엔을 사는 데 814.50원).<br>' +
+      '· 엔화는 <b>100엔당 원화</b>로 표시합니다 — 지금은 100엔에 ' +
+        (fxItem('JPY') ? moneyFx(fxItem('JPY').price) : '–') + '입니다.<br>' +
       '· 환율에는 기업 실적·애널리스트 목표가가 없어서 그 카드는 빼고, 차트와 지표만 보여줍니다.' +
       '</div></div>';
 
@@ -1689,17 +1690,17 @@
 
     /* 볼린저밴드 토글 */
     if (chartState.bb && S.bb.up.length) {
-      const bbUp = chart.addLineSeries({ color: '#a855f7', lineWidth: 1, lineStyle: 2, title: '볼린저 상단', priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, priceFormat: pf });
+      const bbUp = chart.addLineSeries({ color: '#a855f7', lineWidth: 1, lineStyle: 2, title: '볼린저 상단', priceLineVisible: false, lastValueVisible: !isFx, crosshairMarkerVisible: false, priceFormat: pf });
       bbUp.setData(S.bb.up);
       const bbMid = chart.addLineSeries({ color: '#7c3aed', lineWidth: 1, title: '중심(20일선)', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: pf });
       bbMid.setData(S.bb.mid);
-      const bbLo = chart.addLineSeries({ color: '#a855f7', lineWidth: 1, lineStyle: 2, title: '볼린저 하단', priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, priceFormat: pf });
+      const bbLo = chart.addLineSeries({ color: '#a855f7', lineWidth: 1, lineStyle: 2, title: '볼린저 하단', priceLineVisible: false, lastValueVisible: !isFx, crosshairMarkerVisible: false, priceFormat: pf });
       bbLo.setData(S.bb.lo);
     }
 
     if (chartState.ma) {
       const ma200 = chart.addLineSeries({
-        color: '#f59e0b', lineWidth: 2, priceLineVisible: false, lastValueVisible: true,
+        color: '#f59e0b', lineWidth: 2, priceLineVisible: false, lastValueVisible: !isFx,
         title: S.isWeek ? '40주선' : '200일선', priceFormat: pf,
       });
       ma200.setData(S.ma200);
