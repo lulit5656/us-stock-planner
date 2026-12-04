@@ -321,7 +321,8 @@
     if (state.charts) { state.charts.forEach((c) => { try { c.remove(); } catch (e) { /* ignore */ } }); state.charts = null; }
     if (state.chart) { try { state.chart.remove(); } catch (e) {} state.chart = null; }
     if (state.ro) { try { state.ro.disconnect(); } catch (e) {} state.ro = null; }
-    /* 환율 차트는 일봉·볼린저밴드를 기본으로 켜 둔다 */
+    /* 차트 탭은 화면을 열 때마다 일봉으로 맞추고, 환율은 볼린저밴드도 켜 둔다 */
+    if (state.view === 'stock') chartState.mode = 'day';
     if (state.market === 'fx' && state.view === 'rate') { chartState.mode = 'day'; chartState.bb = true; }
     renderTop();
     const app = $('#app');
