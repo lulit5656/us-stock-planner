@@ -3,23 +3,29 @@
   "products": [
     {
       "reel": "01",
-      "channel": "어제뭐집",
-      "category": "생활정보",
-      "title": "여기에 릴스 속 상품 링크가 올라와요",
-      "desc": "곧 업데이트됩니다 · 01번 영상과 이어지는 링크",
-      "tags": ["어제뭐집", "생활정보"],
-      "url": "",
-      "placeholder": true
+      "channel": "",
+      "category": "건강",
+      "badge": "겨울 목관리",
+      "title": "순수식품 도라지배즙 실속형 (80ml × 100포)",
+      "desc": "국내산 배·도라지·생강 · 온가족 겨울 목관리 대용량 100포 (리뷰 4.3만+ · 평점 4.84)",
+      "price": "36,800원",
+      "priceNote": "쿠폰가 31,460원 · 무료배송",
+      "image": "img/p1-sm.jpg",
+      "tags": ["도라지배즙", "목관리", "순수식품", "100포"],
+      "url": "https://naver.me/xHEGBoDs"
     },
     {
       "reel": "02",
-      "channel": "알쓸도집",
-      "category": "꿀템",
-      "title": "여기에 릴스 속 상품 링크가 올라와요",
-      "desc": "곧 업데이트됩니다 · 02번 영상과 이어지는 링크",
-      "tags": ["알쓸도집", "꿀템"],
-      "url": "",
-      "placeholder": true
+      "channel": "",
+      "category": "건강",
+      "badge": "아이/부모님",
+      "title": "힘가네 국산 도라지배즙 1박스 (80ml × 40포)",
+      "desc": "설탕 없이 조청·배로 진하게 · 아이부터 어른까지 인기 (리뷰 2.1만+ · 평점 4.86)",
+      "price": "32,800원",
+      "priceNote": "최대할인가 27,520원 · 무료배송",
+      "image": "img/p2-sm.jpg",
+      "tags": ["도라지배즙", "목관리", "힘가네", "40포"],
+      "url": "https://naver.me/GlRQhXQi"
     }
   ]
 }
