@@ -968,7 +968,8 @@
       const w = Math.round(r.x + r.w) - x, h = Math.round(r.y + r.h) - y;
       if (w < 3 || h < 3) return;
       const hh = h >= 56 ? 16 : (h >= 40 ? 14 : 0);
-      html += '<div class="tblock" data-go="' + href(state.market, 'theme', g.id) + '" style="left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px">';
+      /* 블록 바탕은 테마 평균 색 — 종목 타일이 좁아 못 들어가는 테마도 색으로 읽힌다 */
+      html += '<div class="tblock ' + heatOf(g.avg).c + '" data-go="' + href(state.market, 'theme', g.id) + '" style="left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px">';
       if (hh) {
         html += '<div class="th" style="height:' + hh + 'px"><span class="tn">' + esc((g.emoji ? g.emoji + ' ' : '') + g.name) +
           '</span><span class="tv ' + pctCls(g.avg) + '">' + pct(g.avg) + '</span></div>';
@@ -976,7 +977,7 @@
         html += '<div class="th ov"><span class="tn">' + esc(g.name) + '</span><span class="tv ' + pctCls(g.avg) + '">' + pct(g.avg) + '</span></div>';
       }
       const iy = (hh ? hh : 15) + 1, iw = w - 3, ih = h - iy - 1.5;
-      if (iw > 5 && ih > 5) {
+      if (iw >= 32 && ih >= 24) {
         const tiles = squarify(g.members.map((s) => ({ v: Math.max((s.price || 0) * (s.volume || 0), 1), s })), 1.5, iy, iw, ih);
         tiles.forEach((t) => {
           const s = t.it.s, lv = heatOf(s.change_pct);
@@ -984,9 +985,9 @@
           const tw = Math.round(t.x + t.w) - 1 - tx, th = Math.round(t.y + t.h) - 1 - ty;
           if (tw < 3 || th < 3) return;
           let txt = '';
-          if (tw >= 40 && th >= 24) {
+          if (tw >= 44 && th >= 26) {
             txt = '<span class="snm">' + esc(shortName(s.name, tw)) + '</span>';
-            if (th >= 38 && tw >= 46) txt += '<span class="spc">' + pct(s.change_pct) + '</span>';
+            if (th >= 40 && tw >= 50) txt += '<span class="spc">' + pct(s.change_pct) + '</span>';
           }
           html += '<div class="tile ' + lv.c + lv.wt + '" data-go="' + href(state.market, 'stock', s.symbol) + '" style="left:' +
             tx + 'px;top:' + ty + 'px;width:' + tw + 'px;height:' + th + 'px">' + txt + '</div>';
