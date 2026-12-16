@@ -1071,7 +1071,7 @@ details.ref .body span{text-align:right;font-family:var(--mono);font-size:10.5px
     });
 
     main.addEventListener("click", function(e){
-      var chip = e.target.closest(".chip");
+      var chip = e.target.closest(".chip[data-cand]");
       if (chip) { S.cand = chip.getAttribute("data-cand"); draw(); return; }
       var mchip = e.target.closest("[data-mapmk]");
       if (mchip) { S.mapMk = mchip.getAttribute("data-mapmk"); draw(); window.scrollTo({top: 0, behavior: "smooth"}); return; }
