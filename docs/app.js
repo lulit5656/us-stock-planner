@@ -341,6 +341,8 @@
       html = '<div class="empty">데이터를 불러오는 중…</div>';
     } else if (state.market === 'fx') {
       html = (state.view === 'rate') ? viewFxDetail(r.arg) : viewFxHome();
+    } else if (state.view === 'map') {
+      html = viewMap();
     } else if (state.view === 'theme') {
       html = viewTheme(r.arg);
     } else if (state.view === 'stock') {
@@ -360,6 +362,7 @@
     window.scrollTo(0, 0);
     state.lastHash = here;
     if (state.view === 'stock') mountChart(r.arg);
+    if (state.view === 'map') mountHeatmap();
     if (state.market === 'fx' && state.view === 'rate') mountChart(r.arg);
     tickClock();
   }
@@ -444,6 +447,11 @@
             '<span>20일 평균 2배 이상 · ' + (warns ? '매물 출회·자금유입 경고 ' + warns + '개' : '경고 없음') + '</span></div>' +
           '<span class="chev">›</span>' +
         '</button>' +
+        '<button class="alertcard" data-go="' + href(state.market, 'map') + '" style="background:linear-gradient(135deg,#eef4ff,#fff);border-color:#cddffa">' +
+          '<div class="ac-l"><b style="color:#1d4ed8">🗺️ 테마 지도</b>' +
+            '<span style="color:#1e3a8a">테마·종목 등락률을 한 장에 — 지금 주도 테마 찾기</span></div>' +
+          '<span class="chev">›</span>' +
+        '</button>' +
       '</div>';
 
     const rows = themes.map((t) => {
@@ -468,7 +476,7 @@
       '</div>' +
       summary +
       cards +
-      '<div class="sec-title"><h2>오늘의 뜨거운 테마</h2><small>클릭 → 대장주·관련주</small></div>' +
+      '<div class="sec-title"><h2>오늘의 뜨거운 테마</h2><button class="chip" data-go="' + href(state.market, 'map') + '" style="font-size:11px;font-weight:800">🗺️ 지도로 보기</button></div>' +
       rows +
       '<div class="card" style="margin-top:10px">' +
         '<h3>📌 이 화면 쓰는 법</h3>' +
@@ -789,6 +797,206 @@
   }
 
   /* ---------------------------------------------------------------- theme */
+  /* ---------------------------------------------------------------- map */
+  /* 테마 지도: 테마 블록을 거래대금 비중으로 트리맵에 깔고,
+     안쪽 종목 타일은 등락률에 따라 코랄(상승)·파랑(하락) 강도를 입힌다. */
+  const HEAT_STEPS = [0.4, 1, 2.5, 5];
+
+  function heatOf(p) {
+    if (p == null || isNaN(p) || Math.abs(p) < 0.05) return { c: 'h-f', wt: '' };
+    const a = Math.abs(p);
+    let lv = 0;
+    HEAT_STEPS.forEach((t, i) => { if (a >= t) lv = i + 1; });
+    return { c: (p > 0 ? 'h-u' : 'h-d') + lv, wt: lv >= 3 ? ' wt' : '' };
+  }
+
+  /* squarified treemap — 비율 좋은 타일로 나눈다 */
+  function squarify(items, x, y, w, h) {
+    const raw = items.map((it) => ({ v: Math.max(it.v || 0, 1e-6), it }));
+    let total = 0;
+    raw.forEach((o) => { total += o.v; });
+    if (!total || w <= 0 || h <= 0) return [];
+    const k = (w * h) / total;                 /* 값을 넓이(px²)로 환산 */
+    const list = raw.map((o) => ({ v: o.v * k, it: o.it })).sort((a, b) => b.v - a.v);
+    const out = [];
+    let X = x, Y = y, W = w, H = h, i = 0;
+    while (i < list.length && W > 0.5 && H > 0.5) {
+      const side = Math.max(W, H);
+      let sum = 0, best = Infinity, end = i + 1;
+      for (let j = i; j < list.length; j++) {
+        const s2 = sum + list[j].v, ratio = stripRatio(list, i, j + 1, s2, side);
+        if (j === i || ratio <= best + 1e-9) { best = ratio; sum = s2; end = j + 1; } else break;
+      }
+      const thick = sum / side;
+      if (W >= H) {
+        let cx = X;
+        for (let k2 = i; k2 < end; k2++) {
+          const ww = list[k2].v / thick;
+          out.push({ it: list[k2].it, x: cx, y: Y, w: ww, h: thick });
+          cx += ww;
+        }
+        Y += thick; H -= thick;
+      } else {
+        let cy = Y;
+        for (let k3 = i; k3 < end; k3++) {
+          const hh = list[k3].v / thick;
+          out.push({ it: list[k3].it, x: X, y: cy, w: thick, h: hh });
+          cy += hh;
+        }
+        X += thick; W -= thick;
+      }
+      i = end;
+    }
+    return out;
+  }
+  function stripRatio(list, s, e, sum, side) {
+    const t = sum / side;
+    let mx = 0;
+    for (let i = s; i < e; i++) {
+      const L = list[i].v / t, r = L > t ? L / t : t / L;
+      if (r > mx) mx = r;
+    }
+    return mx;
+  }
+  function shortName(n, maxW) {
+    const chars = Math.max(2, Math.floor((maxW - 3) / 9.6));
+    const s = String(n == null ? '' : n);
+    return s.length <= chars ? s : s.slice(0, chars - 1) + '…';
+  }
+
+  /* 테마별 구성 종목과 거래대금 비중. 제곱근으로 압축해 작은 테마도 보이게 둔다 */
+  function mapGroups() {
+    const m = marketOf(state.market);
+    const stocks = (m && m.stocks) || {};
+    const by = {}, order = [];
+    Object.keys(stocks).forEach((sym) => {
+      const s = stocks[sym];
+      (s.themes || []).forEach((t) => {
+        if (!by[t.id]) { by[t.id] = { id: t.id, name: t.name, emoji: t.emoji || '', members: [], lead: null }; order.push(t.id); }
+        by[t.id].members.push(s);
+        if (t.role === '대장') by[t.id].lead = s;
+      });
+    });
+    (m && m.themes || []).forEach((t) => {
+      const g = by[t.id];
+      if (!g) return;
+      if (t.emoji) g.emoji = t.emoji;
+      g.avg = t.avg_change;
+      g.up = t.up;
+      g.down = t.down;
+    });
+    return order.map((id) => {
+      const g = by[id];
+      let w = 0, sum = 0;
+      g.members.forEach((s) => {
+        w += Math.max((s.price || 0) * (s.volume || 0), 1);
+        sum += (s.change_pct || 0);
+      });
+      g.turnover = w;
+      g.weight = Math.sqrt(w);
+      if (g.avg == null) g.avg = g.members.length ? sum / g.members.length : 0;
+      if (g.up == null) g.up = g.members.filter((s) => s.change_pct > 0).length;
+      if (g.down == null) g.down = g.members.filter((s) => s.change_pct < 0).length;
+      if (!g.lead) g.lead = g.members.slice().sort((a, b) => (b.change_pct || 0) - (a.change_pct || 0))[0];
+      return g;
+    });
+  }
+
+  function viewMap() {
+    const groups = mapGroups();
+    const ranked = groups.slice().sort((a, b) => b.avg - a.avg);
+    const hot = ranked[0];
+    const mkName = state.market === 'us' ? '미장' : '국장';
+    const list = Object.keys((marketOf(state.market) || {}).stocks || {});
+    const maxAbs = ranked.reduce((mx, g) => Math.max(mx, Math.abs(g.avg)), 1);
+
+    let html = '<div class="pagehead">' +
+      '<button class="backbtn" data-go="' + href(state.market, 'home') + '">‹</button>' +
+      '<div><h2>🗺️ 테마 지도</h2>' +
+      '<div class="ph-sub">' + (state.market === 'us' ? '미국장' : '국장') + ' ' + list.length + '종목 · ' + groups.length + '개 테마</div></div></div>';
+
+    html += '<div class="card" style="padding:12px 14px">' +
+      '<div style="font-size:13.5px;font-weight:700;letter-spacing:-.2px">' +
+        (hot ? hot.emoji + ' 오늘 ' + mkName + '은 <span class="' + pctCls(hot.avg) + '">' + esc(hot.name) + ' ' + pct(hot.avg) + '</span>이 이끌었어요'
+            : '테마 데이터 준비 중') + '</div>' +
+      '<div class="hint" style="margin-top:3px">↑' + (hot ? hot.up : 0) + ' · ↓' + (hot ? hot.down : 0) +
+        ' · ' + (hot ? hot.members.length : 0) + '종목 · 대장 ' + esc(hot && hot.lead ? hot.lead.name : '–') +
+        (hot && hot.lead ? ' <span class="' + pctCls(hot.lead.change_pct) + '">' + pct(hot.lead.change_pct) + '</span>' : '') + '</div>' +
+      '</div>';
+
+    html += '<div class="card" style="padding:12px 12px 12px">' +
+      '<div style="display:flex;align-items:baseline;justify-content:space-between;margin:0 2px 8px">' +
+        '<h3 style="margin:0">🗺️ 테마 히트맵</h3><span class="hint">크기 ≈ 거래대금</span></div>' +
+      '<div class="heat" id="heatHost"></div>' +
+      '<div class="legend">' +
+        '<span class="lg h-d4"></span><span>-5%</span>' +
+        '<span class="lg h-d1"></span><span>-1%</span>' +
+        '<span class="lg h-f"></span><span>0</span>' +
+        '<span class="lg h-u1"></span><span>+1%</span>' +
+        '<span class="lg h-u4"></span><span>+5%</span>' +
+        '<span class="sp"></span><span>블록=테마 · 안쪽=종목</span>' +
+      '</div>' +
+      '<div class="mapnote">테마를 누르면 대장주·관련주, 종목 타일을 누르면 그 종목 상세로 갑니다.</div>' +
+      '</div>';
+
+    html += '<div class="sec-title"><h2>주도 테마 순위</h2><small>평균 등락률</small></div>';
+    html += '<div class="card" style="padding:0;overflow:hidden">' + ranked.map((g, i) => {
+      const w = Math.max(3, Math.round(Math.abs(g.avg) / maxAbs * 100));
+      return '<button class="maprow" data-go="' + href(state.market, 'theme', g.id) + '">' +
+        '<span class="rk">' + (i + 1) + '</span>' +
+        '<span class="tnm">' + g.emoji + ' ' + esc(g.name) + '</span>' +
+        '<span class="tav pct ' + pctCls(g.avg) + '">' + pct(g.avg) + '</span>' +
+        '<span class="tbar"><span class="track"><i class="' + heatOf(g.avg).c + '" style="width:' + w + '%"></i></span>' +
+          '<span class="tcnt">↑' + g.up + ' ↓' + g.down + ' · ' + g.members.length + '종목</span></span>' +
+        '</button>';
+    }).join('') + '</div>';
+
+    return html;
+  }
+
+  function mountHeatmap() {
+    const host = $('#heatHost');
+    if (!host) return;
+    const W = host.clientWidth, H = host.clientHeight;
+    if (!W || !H) return;
+    const groups = mapGroups();
+    const rects = squarify(groups.map((g) => ({ v: g.weight, g })), 0, 0, W, H);
+    let html = '';
+    rects.forEach((r) => {
+      const g = r.it.g;
+      const x = Math.round(r.x), y = Math.round(r.y);
+      const w = Math.round(r.x + r.w) - x, h = Math.round(r.y + r.h) - y;
+      if (w < 3 || h < 3) return;
+      const hh = h >= 56 ? 16 : (h >= 40 ? 14 : 0);
+      html += '<div class="tblock" data-go="' + href(state.market, 'theme', g.id) + '" style="left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px">';
+      if (hh) {
+        html += '<div class="th" style="height:' + hh + 'px"><span class="tn">' + esc((g.emoji ? g.emoji + ' ' : '') + g.name) +
+          '</span><span class="tv ' + pctCls(g.avg) + '">' + pct(g.avg) + '</span></div>';
+      } else {
+        html += '<div class="th ov"><span class="tn">' + esc(g.name) + '</span><span class="tv ' + pctCls(g.avg) + '">' + pct(g.avg) + '</span></div>';
+      }
+      const iy = (hh ? hh : 15) + 1, iw = w - 3, ih = h - iy - 1.5;
+      if (iw > 5 && ih > 5) {
+        const tiles = squarify(g.members.map((s) => ({ v: Math.max((s.price || 0) * (s.volume || 0), 1), s })), 1.5, iy, iw, ih);
+        tiles.forEach((t) => {
+          const s = t.it.s, lv = heatOf(s.change_pct);
+          const tx = Math.round(t.x), ty = Math.round(t.y);
+          const tw = Math.round(t.x + t.w) - 1 - tx, th = Math.round(t.y + t.h) - 1 - ty;
+          if (tw < 3 || th < 3) return;
+          let txt = '';
+          if (tw >= 40 && th >= 24) {
+            txt = '<span class="snm">' + esc(shortName(s.name, tw)) + '</span>';
+            if (th >= 38 && tw >= 46) txt += '<span class="spc">' + pct(s.change_pct) + '</span>';
+          }
+          html += '<div class="tile ' + lv.c + lv.wt + '" data-go="' + href(state.market, 'stock', s.symbol) + '" style="left:' +
+            tx + 'px;top:' + ty + 'px;width:' + tw + 'px;height:' + th + 'px">' + txt + '</div>';
+        });
+      }
+      html += '</div>';
+    });
+    host.innerHTML = html;
+  }
+
   function viewTheme(id) {
     const m = marketOf(state.market);
     const t = (m.themes || []).find((x) => x.id === id);
@@ -2076,6 +2284,12 @@
     $('#searchOverlay').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSearch(); });
 
     window.addEventListener('hashchange', () => route());
+
+    let heatT = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(heatT);
+      heatT = setTimeout(() => { if (state.view === 'map') mountHeatmap(); }, 150);
+    });
   }
 
   /* ---------------------------------------------------------------- boot */
