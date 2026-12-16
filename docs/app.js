@@ -885,6 +885,7 @@
       g.up = t.up;
       g.down = t.down;
     });
+    let totW = 0;
     return order.map((id) => {
       const g = by[id];
       let w = 0, sum = 0;
@@ -893,13 +894,15 @@
         sum += (s.change_pct || 0);
       });
       g.turnover = w;
-      g.weight = Math.sqrt(w);
+      totW += w;
+      /* 시장 안에서의 거래대금 비중, 제곱근으로 압축해 작은 테마도 보이게 */
+      g.weight = 0;
       if (g.avg == null) g.avg = g.members.length ? sum / g.members.length : 0;
       if (g.up == null) g.up = g.members.filter((s) => s.change_pct > 0).length;
       if (g.down == null) g.down = g.members.filter((s) => s.change_pct < 0).length;
       if (!g.lead) g.lead = g.members.slice().sort((a, b) => (b.change_pct || 0) - (a.change_pct || 0))[0];
       return g;
-    });
+    }).map((g) => { g.weight = Math.sqrt((g.turnover || 0) / (totW || 1)); return g; });
   }
 
   function viewMap() {
@@ -926,7 +929,7 @@
 
     html += '<div class="card" style="padding:12px 12px 12px">' +
       '<div style="display:flex;align-items:baseline;justify-content:space-between;margin:0 2px 8px">' +
-        '<h3 style="margin:0">🗺️ 테마 히트맵</h3><span class="hint">크기 ≈ 거래대금</span></div>' +
+        '<h3 style="margin:0">🗺️ 테마 히트맵</h3><span class="hint">크기 = 거래대금 비중</span></div>' +
       '<div class="heat" id="heatHost"></div>' +
       '<div class="legend">' +
         '<span class="lg h-d4"></span><span>-5%</span>' +

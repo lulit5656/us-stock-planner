@@ -769,6 +769,7 @@ details.ref .body span{text-align:right;font-family:var(--mono);font-size:10.5px
         var g = byId[mk + "|" + t.name];
         if (g && t.emoji) g.emoji = t.emoji;
       });
+      var totW = 0;
       order.forEach(function(k){
         var g = byId[k], sum = 0, cnt = 0, up = 0, down = 0, w = 0;
         g.members.forEach(function(s){
@@ -778,10 +779,16 @@ details.ref .body span{text-align:right;font-family:var(--mono);font-size:10.5px
         g.avg = cnt ? sum / cnt : 0;
         g.up = up; g.down = down;
         g.turnover = w;
-        g.weight = Math.sqrt(w);
+        totW += w;
         if (!g.lead) {
           g.lead = g.members.slice().sort(function(a,b){ return (b.c || 0) - (a.c || 0); })[0];
         }
+      });
+      order.forEach(function(k){
+        var g = byId[k];
+        /* 시장 안에서의 거래대금 비중, 제곱근으로 압축 —
+           미장·국장을 같이 볼 때도 두 시장이 반씩 나눠 가져 국장 테마가 사라지지 않는다 */
+        g.weight = Math.sqrt((g.turnover || 0) / (totW || 1));
         out.push(g);
       });
     });
@@ -926,7 +933,7 @@ details.ref .body span{text-align:right;font-family:var(--mono);font-size:10.5px
     }).join("") + '</div>';
 
     html += '<div class="card">' +
-      '<div class="card-h"><h2>🗺️ 테마 지도</h2><small>크기 ≈ 거래대금</small></div>' +
+      '<div class="card-h"><h2>🗺️ 테마 지도</h2><small>크기 = 거래대금 비중</small></div>' +
       '<div class="heat" id="heatHost"></div>' +
       '<div class="legend">' +
         '<span class="lg" style="background:var(--h-d4)"></span><span>-5%</span>' +
