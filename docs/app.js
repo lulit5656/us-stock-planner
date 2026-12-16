@@ -967,12 +967,15 @@
       const x = Math.round(r.x), y = Math.round(r.y);
       const w = Math.round(r.x + r.w) - x, h = Math.round(r.y + r.h) - y;
       if (w < 3 || h < 3) return;
-      const hh = h >= 56 ? 16 : (h >= 40 ? 14 : 0);
+      const hh = w < 40 ? 0 : (h >= 56 ? 16 : (h >= 40 ? 14 : 0));
       /* 블록 바탕은 테마 평균 색 — 종목 타일이 좁아 못 들어가는 테마도 색으로 읽힌다 */
       html += '<div class="tblock ' + heatOf(g.avg).c + '" data-go="' + href(state.market, 'theme', g.id) + '" style="left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px">';
       if (hh) {
         html += '<div class="th" style="height:' + hh + 'px"><span class="tn">' + esc((g.emoji ? g.emoji + ' ' : '') + g.name) +
           '</span><span class="tv ' + pctCls(g.avg) + '">' + pct(g.avg) + '</span></div>';
+      } else if (w < 40) {
+        /* 좁은 칸은 이름이 잘려 오히려 지저분하다 — 이모지 하나만 남긴다 */
+        html += '<div class="th ov" style="justify-content:center;padding:3px 0">' + esc(g.emoji || '') + '</div>';
       } else {
         html += '<div class="th ov"><span class="tn">' + esc(g.name) + '</span><span class="tv ' + pctCls(g.avg) + '">' + pct(g.avg) + '</span></div>';
       }
