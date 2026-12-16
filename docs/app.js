@@ -973,7 +973,11 @@
       const hh = w < 40 ? 0 : (h >= 56 ? 16 : (h >= 40 ? 14 : 0));
       /* 블록 바탕은 테마 평균 색 — 종목 타일이 좁아 못 들어가는 테마도 색으로 읽힌다 */
       html += '<div class="tblock ' + heatOf(g.avg).c + '" data-go="' + href(state.market, 'theme', g.id) + '" style="left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px">';
-      if (hh) {
+      const narrow = w < 112;
+      if (hh && narrow) {
+        /* 좁은 칸은 이름만 — 등락률까지 넣으면 둘 다 잘린다 */
+        html += '<div class="th" style="height:' + hh + 'px;font-size:9px"><span class="tn">' + esc((g.emoji ? g.emoji + ' ' : '') + g.name) + '</span></div>';
+      } else if (hh) {
         html += '<div class="th" style="height:' + hh + 'px"><span class="tn">' + esc((g.emoji ? g.emoji + ' ' : '') + g.name) +
           '</span><span class="tv ' + pctCls(g.avg) + '">' + pct(g.avg) + '</span></div>';
       } else if (w < 40) {
