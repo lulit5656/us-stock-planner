@@ -1326,7 +1326,7 @@
       '<div class="kv"><span class="k">③ 대장주·Top2</span><span class="v">테마 대장주 또는 테마 내 시가총액 상위 2위 이내</span></div>' +
       '<div class="kv"><span class="k">④ 거래량</span><span class="v">오늘 또는 최근 3거래일 1.5배 이상</span></div>' +
       '<div class="kv"><span class="k">⑤ 확인</span><span class="v">오늘 양봉 마감</span></div>' +
-      '<div class="hint" style="margin-top:8px">다섯 개가 같은 날 겹치면 <b>딱 맞음</b>, 하나만 빠지면 <b>대기</b>, 셋이면 <b>근접</b>입니다. ' +
+      '<div class="hint" style="margin-top:8px">다섯 개가 같은 날 겹치면 <b>딱 맞음</b>, 하나만 빠지면 <b>대기</b>, 주봉·일봉 RSI가 겹치고 셋이면 <b>근접</b>입니다. ' +
       '주봉·일봉이 함께 과매도라도 200일선 아래 종목이 많으니 욕심내지 말고 <b>짧게 익절(+5~8%)·손절(-3.5%)</b>로 끊는 자리입니다.</div></div>';
   }
 

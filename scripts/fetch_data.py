@@ -698,13 +698,13 @@ def formula3_judge(s, w_rsi, theme_entries):
         else:
             f3_key, f3_state = "wait", "주봉 RSI 대기"
             f3_note = f"일봉 RSI는 {drsi}(35 이하)인데 주봉 RSI가 {w_rsi} — 50 이하로 내려오면 다시 보세요."
-    elif cnt == 3:
+    elif cnt == 3 and wrsi_ok and drsi_ok:
         f3_key, f3_state = "near", "근접 3/5"
-        overlap = "주봉·일봉 RSI는 겹쳤지만 " if (wrsi_ok and drsi_ok) else ""
-        f3_note = f"{overlap}조건 셋만 맞았습니다 — 5개가 같은 날 겹치는지 다시 확인하세요."
+        f3_note = "주봉·일봉 RSI는 겹쳤지만 조건 셋만 맞았습니다 — 5개가 같은 날 겹치는지 다시 확인하세요."
     else:
         f3_key, f3_state = "none", "해당 없음"
-        f3_note = f"조건 {cnt}/5 — 공식 3 구간이 아닙니다."
+        f3_note = (f"조건 {cnt}/5 — 주봉·일봉 RSI가 함께 과매도가 아니라 공식 3 근접이 아닙니다."
+                   if cnt == 3 else f"조건 {cnt}/5 — 공식 3 구간이 아닙니다.")
 
     price = s.get("price")
     sell = {
