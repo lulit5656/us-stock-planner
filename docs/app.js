@@ -413,6 +413,8 @@
     const f1w = list.filter((s) => s.f1 && s.f1.key === 'wait').length;
     const f2n = list.filter((s) => s.f2 && s.f2.key === 'hit').length;
     const f2w = list.filter((s) => s.f2 && s.f2.key === 'wait').length;
+    const f3n = list.filter((s) => s.f3 && s.f3.key === 'hit').length;
+    const f3w = list.filter((s) => s.f3 && s.f3.key === 'wait').length;
     const hot = themes[0];
     const watched = state.watch.map(findStock).filter(Boolean)
       .filter((s) => s.market === state.market);
@@ -436,8 +438,8 @@
         card('🔥 지금 유행 테마', hot ? hot.emoji + ' ' + hot.name : '–',
              hot ? pct(hot.avg_change) + ' · ↑' + hot.up + ' ↓' + hot.down : '',
              href(state.market, 'theme', hot ? hot.id : '')) +
-        card('🎯 매수후보 · 2대 공식', '① ' + (f1n + f1w) + ' · ② ' + (f2n + f2w) + '개',
-             '딱 맞음 ①' + f1n + ' · ②' + f2n + ' · 골든존 ' + gz + '개', href(state.market, 'screen')) +
+        card('🎯 매수후보 · 3대 공식', '① ' + (f1n + f1w) + ' · ② ' + (f2n + f2w) + ' · ③ ' + (f3n + f3w) + '개',
+             '딱 맞음 ①' + f1n + ' · ②' + f2n + ' · ③' + f3n + ' · 골든존 ' + gz + '개', href(state.market, 'screen')) +
         card('🔍 종목 검색', '종목·티커 검색', '한글 이름으로도 찾기', 'SEARCH') +
         card('⭐ 관심종목', watched.length + '개 담김',
              watched.length ? watched[0].name + ' ' + pct(watched[0].change_pct) : '별을 눌러 담아두세요',
@@ -481,7 +483,7 @@
       '<div class="card" style="margin-top:10px">' +
         '<h3>📌 이 화면 쓰는 법</h3>' +
         '<div class="kv"><span class="k">골든존</span><span class="v">200일선 ±3% 또는 RSI 35~45 눌림</span></div>' +
-        '<div class="kv"><span class="k">공식 ①·②</span><span class="v">200일선 돌파·지지 / 바닥 반등 단타</span></div>' +
+        '<div class="kv"><span class="k">공식 ①·②·③</span><span class="v">200일선 돌파·지지 / 바닥 반등 단타 / 주봉+일봉 과매도</span></div>' +
         '<div class="kv"><span class="k">4중 필터</span><span class="v">추세 · RSI · 거래량/양봉 · 손익비</span></div>' +
         '<div class="kv"><span class="k">볼린저밴드</span><span class="v">20일선 ±2표준편차 (상단 돌파=과열, 하단 근접=반등 자리)</span></div>' +
         '<div class="kv"><span class="k">거래량 배수</span><span class="v">20일 평균 대비 · 2배 이상이면 🔥 급증</span></div>' +
@@ -1063,17 +1065,25 @@
     return out.join('');
   }
 
-  /* 종목 상세용 2대 공식 블록 */
+  /* 종목 상세용 3대 공식 블록 */
   function fxBlock(s, mode) {
-    const f = (mode === 'f1' ? s.f1 : s.f2) || null;
+    const f = (mode === 'f1' ? s.f1 : (mode === 'f2' ? s.f2 : s.f3)) || null;
     if (!f) return '';
-    const title = mode === 'f1' ? '📈 공식 ① 200일선 돌파·지지' : '🎯 공식 ② 바닥 반등 단타';
+    const title = mode === 'f1' ? '📈 공식 ① 200일선 돌파·지지'
+      : (mode === 'f2' ? '🎯 공식 ② 바닥 반등 단타' : '📉 공식 ③ 주봉+일봉 과매도 반등형');
     const cur = s.currency;
-    const ma = (f.sell && f.sell.ma200 != null) ? f.sell.ma200 : s.ma200;
-    const kw = krwApprox(ma, cur);
-    const sellLine = mode === 'f2'
-      ? '반등 시 200일선 <b>' + money(ma, cur) + '</b>' + (kw ? ' (' + esc(kw) + ')' : '') + ' 근처 매도'
-      : '200일선 <b>' + money(ma, cur) + '</b>' + (kw ? ' (' + esc(kw) + ')' : '') + ' 이탈하면 손절';
+    let sellLine;
+    if (mode === 'f3') {
+      const sl = f.sell || {};
+      sellLine = '단기 익절 <b>' + money(sl.t1, cur) + '</b> ~ <b>' + money(sl.t2, cur) + '</b> · 손절 <b>' +
+        money(sl.stop, cur) + '</b> (' + esc(sl.note || '짧게 끊기') + ')';
+    } else {
+      const ma = (f.sell && f.sell.ma200 != null) ? f.sell.ma200 : s.ma200;
+      const kw = krwApprox(ma, cur);
+      sellLine = mode === 'f2'
+        ? '반등 시 200일선 <b>' + money(ma, cur) + '</b>' + (kw ? ' (' + esc(kw) + ')' : '') + ' 근처 매도'
+        : '200일선 <b>' + money(ma, cur) + '</b>' + (kw ? ' (' + esc(kw) + ')' : '') + ' 이탈하면 손절';
+    }
     return '<div class="fxb"><div class="fxb-h"><b>' + title + '</b>' +
       '<span class="chip ' + (f.key === 'hit' ? 'buy' : (f.key === 'out' ? 'avoid' : 'watch')) + '">' + esc(f.state) + '</span></div>' +
       (f.checks || []).map((c) => '<div class="filter-row"><span class="fmark ' + (c.ok ? 'ok' : 'no') + '">' +
@@ -1100,6 +1110,9 @@
     if (s.bb_pos_key === 'hot') {
       out.push('<span class="chip bbhot" title="볼린저 상단(' + (s.bb_upper == null ? '–' : s.bb_upper) + ') 위 — 단기 과열">📈 볼린저 상단</span>');
     }
+    if (s.f3 && s.f3.key === 'hit') {
+      out.push('<span class="chip buy" title="' + esc(s.f3.note || '') + '">📉 공식③ 딱 맞음</span>');
+    }
     return out.length ? '<div class="rbadges">' + out.join('') + '</div>' : '';
   }
 
@@ -1121,18 +1134,21 @@
   }
 
   /* ---------------------------------------------------------------- screen */
-  /* 사용자가 직접 정한 2대 매매 공식으로 거른 매수후보 화면 */
+  /* 사용자가 직접 정한 3대 매매 공식으로 거른 매수후보 화면 */
   const FX_TABS = [
     { id: 'all', label: '전체' },
     { id: 'f1', label: '📈 200일선 돌파·지지' },
     { id: 'f2', label: '🎯 바닥 반등 단타' },
+    { id: 'f3', label: '📉 주봉+일봉 과매도' },
   ];
 
   function fxBuckets(list) {
-    const b = { f1hit: [], f1wait: [], f1near: [], f1out: [], f2hit: [], f2wait: [], f2near: [] };
+    const b = { f1hit: [], f1wait: [], f1near: [], f1out: [], f2hit: [], f2wait: [], f2near: [],
+      f3hit: [], f3wait: [], f3near: [] };
     list.forEach((s) => {
       const k1 = (s.f1 || {}).key;
       const k2 = (s.f2 || {}).key;
+      const k3 = (s.f3 || {}).key;
       if (k1 === 'hit') b.f1hit.push(s);
       else if (k1 === 'wait') b.f1wait.push(s);
       else if (k1 === 'near') b.f1near.push(s);
@@ -1140,9 +1156,13 @@
       if (k2 === 'hit') b.f2hit.push(s);
       else if (k2 === 'wait') b.f2wait.push(s);
       else if (k2 === 'near') b.f2near.push(s);
+      if (k3 === 'hit') b.f3hit.push(s);
+      else if (k3 === 'wait') b.f3wait.push(s);
+      else if (k3 === 'near') b.f3near.push(s);
     });
     const vmax = (s) => (s.vol_max3 == null ? 0 : s.vol_max3);
     const rsiV = (s) => (s.rsi14 == null ? 99 : s.rsi14);
+    const wrV = (s) => (s.f3 && s.f3.weekly_rsi14 != null ? s.f3.weekly_rsi14 : 99);
     b.f1hit.sort((a, c) => vmax(c) - vmax(a));
     b.f1wait.sort((a, c) => vmax(c) - vmax(a));
     b.f1near.sort((a, c) => vmax(c) - vmax(a));
@@ -1151,6 +1171,9 @@
     b.f2hit.sort((a, c) => vmax(c) - vmax(a));
     b.f2wait.sort((a, c) => vmax(c) - vmax(a) || rsiV(a) - rsiV(c));
     b.f2near.sort((a, c) => vmax(c) - vmax(a));
+    b.f3hit.sort((a, c) => vmax(c) - vmax(a));
+    b.f3wait.sort((a, c) => vmax(c) - vmax(a) || wrV(a) - wrV(c));
+    b.f3near.sort((a, c) => vmax(c) - vmax(a) || wrV(a) - wrV(c));
     return b;
   }
 
@@ -1187,7 +1210,7 @@
   /* 후보 카드: 조건 충족 여부(200일선·거래량·RSI·볼린저) + 매도 기준(200일선 가격)을 한 카드에 */
   function candCard(s, mode) {
     const cur = s.currency;
-    const f = (mode === 'f1' ? s.f1 : s.f2) || {};
+    const f = (mode === 'f1' ? s.f1 : (mode === 'f2' ? s.f2 : s.f3)) || {};
     const distTxt = s.ma200_dist_pct == null ? '–' :
       (s.ma200_dist_pct > 0 ? '+' : '') + s.ma200_dist_pct + '%';
     const volTxt = '거래량 ' + (s.vol_max3 == null ? '–' : s.vol_max3 + '배');
@@ -1197,13 +1220,21 @@
       chips.push(fxPill(!!f.vol_ok, volTxt + (f.vol_ok ? ' (' + volDayTxt(s) + ')' : '')));
       chips.push(fxPill(s.candle === '양봉', s.candle || '–'));
       chips.push(fxPill(!!f.above || !f.break, f.break ? (f.above ? '깼다가 회복' : '200일선 이탈') : '이탈 없음'));
-    } else {
+    } else if (mode === 'f2') {
       const bbOk = (s.bb_pct_b != null && s.bb_pct_b <= 20) ||
         (s.bb_lower != null && s.price <= s.bb_lower * 1.03);
       chips.push(fxPill(!!f.below, '200일선 ' + distTxt));
       chips.push(fxPill(s.rsi14 != null && s.rsi14 <= 38, 'RSI ' + (s.rsi14 == null ? '–' : s.rsi14)));
       chips.push(fxPill(bbOk, '볼린저 %B ' + (s.bb_pct_b == null ? '–' : s.bb_pct_b)));
       chips.push(fxPill(!!f.vol_ok, volTxt + (f.vol_ok ? ' (' + volDayTxt(s) + ')' : '')));
+    } else {
+      const wr = f.weekly_rsi14 != null ? f.weekly_rsi14 : s.weekly_rsi14;
+      const vok = (s.vol_ratio != null && s.vol_ratio >= 1.5) || (s.vol_max3 != null && s.vol_max3 >= 1.5);
+      chips.push(fxPill(wr != null && wr <= 50, '주봉 RSI ' + (wr == null ? '–' : wr)));
+      chips.push(fxPill(s.rsi14 != null && s.rsi14 <= 35, '일봉 RSI ' + (s.rsi14 == null ? '–' : s.rsi14)));
+      chips.push(fxPill(!!f.top2, f.top2_short || 'Top2'));
+      chips.push(fxPill(vok, volTxt));
+      chips.push(fxPill(s.candle === '양봉', s.candle || '–'));
     }
     const kw = krwApprox(s.ma200, cur);
     let sell = '';
@@ -1212,12 +1243,17 @@
         (kw ? ' <span class="cs-k">' + esc(kw) + '</span>' : '') +
         (s.guide ? ' <span class="cs-x">1차 ' + money(s.guide.t1, cur) + ' · 손절 ' + money(s.guide.stop, cur) + '</span>' : '') +
         '</div>';
-    } else {
+    } else if (mode === 'f2') {
       const up = s.ma200_dist_pct == null ? null : -s.ma200_dist_pct;
       sell = '<div class="cand-sell"><span class="cs-l">반등 시 매도 목표</span> 200일선 <b>' + money(s.ma200, cur) + '</b>' +
         (kw ? ' <span class="cs-k">' + esc(kw) + '</span>' : '') +
         (up != null && up > 0 ? ' <span class="up">+' + up.toFixed(1) + '% 여력</span>' : '') +
         '</div>';
+    } else {
+      const sl = f.sell || {};
+      sell = '<div class="cand-sell"><span class="cs-l">단기 익절·손절</span> 1차 <b>' + money(sl.t1, cur) + '</b> · 2차 <b>' +
+        money(sl.t2, cur) + '</b> · 손절 <b>' + money(sl.stop, cur) + '</b>' +
+        (sl.note ? ' <span class="cs-x">' + esc(sl.note) + '</span>' : '') + '</div>';
     }
     return '<button class="cand" data-go="' + href(s.market || state.market, 'stock', s.symbol) + '">' +
       '<div class="cand-top">' +
@@ -1247,6 +1283,25 @@
     return h;
   }
 
+  /* 매수후보 화면 맨 위 요약: 3대 공식 조건·매도 기준 치트시트 */
+  function fxCheatSheet() {
+    const rows = [
+      ['📈 공식 1 · 200일선 위 추세 타기',
+       '① 200일선 위 유지 ② 3일 내 거래량 2배↑ ③ 양봉 지지',
+       '매도: +4.5% 절반 → +9%, 손절 -3.5%'],
+      ['🎯 공식 2 · 200일선 아래 바닥 반등',
+       '① 200일선 아래 ② 일봉 RSI 38 이하 ③ 볼린저 하단 ④ 3일 내 거래량 2배↑',
+       '매도: 200일선 근처'],
+      ['📉 공식 3 · 주봉+일봉 겹침 반등',
+       '① 주봉 RSI 50 이하 ② 일봉 RSI 35 이하 ③ 대장주·Top2 ④ 거래량 1.5배↑ ⑤ 양봉 마감',
+       '매도: 200일선 아래면 +5~8% 익절, 손절 -3~4%'],
+    ];
+    return '<details class="cheat" open><summary>📌 3대 공식 한눈에 — 조건·매도 기준</summary><div class="cheat-b">' +
+      rows.map((r) => '<div class="cheat-row"><div class="cheat-t">' + r[0] + '</div>' +
+        '<div class="cheat-c">' + r[1] + '</div><div class="cheat-s">' + r[2] + '</div></div>').join('') +
+      '</div></details>';
+  }
+
   function fxGuide(kind) {
     if (kind === 'f1') {
       return '<div class="card fxc"><h3>📈 공식 ① 200일선 돌파·지지</h3>' +
@@ -1256,13 +1311,23 @@
         '<div class="hint" style="margin-top:8px">200일선을 <b>음봉으로 깨고 내려간</b> 종목은 후보에서 빼고 아래 “200일선 이탈 · 관망”에 모았습니다. ' +
         '매도·손절 기준은 200일선 가격입니다.</div></div>';
     }
-    return '<div class="card fxc"><h3>🎯 공식 ② 바닥 반등 단타</h3>' +
-      '<div class="kv"><span class="k">① 자리</span><span class="v">200일선 아래로 밀린 종목</span></div>' +
-      '<div class="kv"><span class="k">② RSI</span><span class="v">RSI(14) 38 이하</span></div>' +
-      '<div class="kv"><span class="k">③ 볼린저</span><span class="v">하단 근접 (%B 20 이하 또는 하단 +3% 이내)</span></div>' +
-      '<div class="kv"><span class="k">④ 거래량</span><span class="v">오늘 또는 최근 3거래일 2배↑ 주황 막대</span></div>' +
-      '<div class="hint" style="margin-top:8px">네 개가 같은 날 겹치면 <b>딱 맞음</b>, 하나만 빠지면 <b>거래량·RSI·볼린저 대기</b>로 구분했습니다. ' +
-      '매도 목표는 각 종목의 <b>200일선 가격</b>입니다.</div></div>';
+    if (kind === 'f2') {
+      return '<div class="card fxc"><h3>🎯 공식 ② 바닥 반등 단타</h3>' +
+        '<div class="kv"><span class="k">① 자리</span><span class="v">200일선 아래로 밀린 종목</span></div>' +
+        '<div class="kv"><span class="k">② RSI</span><span class="v">RSI(14) 38 이하</span></div>' +
+        '<div class="kv"><span class="k">③ 볼린저</span><span class="v">하단 근접 (%B 20 이하 또는 하단 +3% 이내)</span></div>' +
+        '<div class="kv"><span class="k">④ 거래량</span><span class="v">오늘 또는 최근 3거래일 2배↑ 주황 막대</span></div>' +
+        '<div class="hint" style="margin-top:8px">네 개가 같은 날 겹치면 <b>딱 맞음</b>, 하나만 빠지면 <b>거래량·RSI·볼린저 대기</b>로 구분했습니다. ' +
+        '매도 목표는 각 종목의 <b>200일선 가격</b>입니다.</div></div>';
+    }
+    return '<div class="card fxc"><h3>📉 공식 ③ 주봉+일봉 과매도 반등형</h3>' +
+      '<div class="kv"><span class="k">① 주봉 RSI</span><span class="v">주봉 RSI(14) 50 이하</span></div>' +
+      '<div class="kv"><span class="k">② 일봉 RSI</span><span class="v">일봉 RSI(14) 35 이하</span></div>' +
+      '<div class="kv"><span class="k">③ 대장주·Top2</span><span class="v">테마 대장주 또는 테마 내 시가총액 상위 2위 이내</span></div>' +
+      '<div class="kv"><span class="k">④ 거래량</span><span class="v">오늘 또는 최근 3거래일 1.5배 이상</span></div>' +
+      '<div class="kv"><span class="k">⑤ 확인</span><span class="v">오늘 양봉 마감</span></div>' +
+      '<div class="hint" style="margin-top:8px">다섯 개가 같은 날 겹치면 <b>딱 맞음</b>, 하나만 빠지면 <b>대기</b>, 셋이면 <b>근접</b>입니다. ' +
+      '주봉·일봉이 함께 과매도라도 200일선 아래 종목이 많으니 욕심내지 말고 <b>짧게 익절(+5~8%)·손절(-3.5%)</b>로 끊는 자리입니다.</div></div>';
   }
 
   function findCatchup(m) {
@@ -1295,12 +1360,15 @@
     const b = fxBuckets(list);
     const f1c = b.f1hit.length + b.f1wait.length;
     const f2c = b.f2hit.length + b.f2wait.length;
+    const f3c = b.f3hit.length + b.f3wait.length;
     const tab = state.screenTab || 'all';
-    const tabN = { all: f1c + f2c, f1: f1c, f2: f2c };
+    const tabN = { all: f1c + f2c + f3c, f1: f1c, f2: f2c, f3: f3c };
 
     let html = '<div class="pagehead"><button class="backbtn" data-go="' + href(state.market, 'home') + '">‹</button>' +
-      '<div><h2>🎯 매수후보 · 2대 공식</h2><div class="ph-sub">' + (state.market === 'us' ? '미국장' : '국장') +
-      ' · ① 돌파·지지 ' + f1c + ' · ② 바닥 반등 ' + f2c + '종목</div></div></div>';
+      '<div><h2>🎯 매수후보 · 3대 공식</h2><div class="ph-sub">' + (state.market === 'us' ? '미국장' : '국장') +
+      ' · ① 돌파·지지 ' + f1c + ' · ② 바닥 반등 ' + f2c + ' · ③ 과매도 ' + f3c + '종목</div></div></div>';
+
+    html += fxCheatSheet();
 
     html += '<div class="fx-tabs">' + FX_TABS.map((t) =>
       '<button class="fx-tab' + (tab === t.id ? ' on' : '') + '" data-fx="' + t.id + '">' +
@@ -1326,11 +1394,21 @@
       if (b.f2near.length) {
         html += fxSection('↔️ 근접 2/4', '조건 두 개만 맞은 종목', b.f2near, 'f2', '', 30);
       }
+    } else if (tab === 'f3') {
+      html += fxGuide('f3');
+      html += fxSection('📉 딱 맞음 · 5개 동시', '주봉≤50 · 일봉≤35 · 대장·Top2 · 거래량 1.5배↑ · 양봉', b.f3hit, 'f3',
+        '지금은 다섯 조건이 같은 날 겹친 종목이 없습니다.', 0);
+      html += fxSection('⏳ 대기 · 4/5', '하나만 빠진 근접 후보', b.f3wait, 'f3',
+        '대기 중인 종목이 없습니다.', 0);
+      if (b.f3near.length) {
+        html += fxSection('↔️ 근접 3/5', '조건 셋만 맞은 종목', b.f3near, 'f3', '', 30);
+      }
     } else {
       html += '<div class="card fxc" style="padding:12px 14px">' +
-        '<div style="font-size:13.5px;font-weight:800;letter-spacing:-.2px">오늘의 2대 공식 후보</div>' +
+        '<div style="font-size:13.5px;font-weight:800;letter-spacing:-.2px">오늘의 3대 공식 후보</div>' +
         '<div class="hint" style="margin-top:4px">📈 200일선 돌파·지지 <b>' + f1c + '</b>종목 (딱 맞음 ' + b.f1hit.length + ')' +
         ' · 🎯 바닥 반등 단타 <b>' + f2c + '</b>종목 (딱 맞음 ' + b.f2hit.length + ')' +
+        ' · 📉 주봉+일봉 과매도 <b>' + f3c + '</b>종목 (딱 맞음 ' + b.f3hit.length + ')' +
         ' · 🚫 이탈·관망 ' + b.f1out.length + '종목</div></div>';
 
       const catchup = findCatchup(m);
@@ -1353,6 +1431,10 @@
         '없습니다.', top);
       html += fxSection('🚫 200일선 이탈 · 관망', '음봉으로 깨고 내려온 종목', b.f1out, 'f1',
         '없습니다.', top);
+      html += fxSection('📉 주봉+일봉 과매도 · 딱 맞음', '주봉 RSI≤50 · 일봉 RSI≤35 · 대장·Top2 · 거래량 1.5배↑ · 양봉', b.f3hit, 'f3',
+        '다섯 조건이 겹친 종목은 없습니다.', 0);
+      html += fxSection('⏳ 주봉+일봉 과매도 · 대기', '하나만 빠진 근접 후보', b.f3wait, 'f3',
+        '없습니다.', top);
 
       const cands = list.filter((s) => s.filter_count >= 3)
         .sort((a, c) => (c.filter_count - a.filter_count) || (c.golden_zone - a.golden_zone) || (c.change_pct - a.change_pct));
@@ -1371,7 +1453,7 @@
       '<div class="kv"><span class="k">② RSI</span><span class="v">35~50 눌림 (과열 추격 금지)</span></div>' +
       '<div class="kv"><span class="k">③ 거래량·양봉</span><span class="v">20일 평균 80% 이상 + 양봉</span></div>' +
       '<div class="kv"><span class="k">④ 손익비</span><span class="v">200일선 손절폭 6% 이내 + 52주 고점 여유</span></div>' +
-      '<div class="hint" style="margin-top:8px">4개를 모두 통과해야 “매수 후보”. 2대 공식은 이 위에 얹은 진입 타이밍 규칙입니다.</div>' +
+      '<div class="hint" style="margin-top:8px">4개를 모두 통과해야 “매수 후보”. 3대 공식은 이 위에 얹은 진입 타이밍 규칙입니다.</div>' +
     '</div>';
     return html;
   }
@@ -1657,8 +1739,8 @@
       '<div class="hint" style="margin-top:8px">' + esc(s.golden_note || '') + '</div>' +
     '</div>';
 
-    // 2대 매매 공식 (사용자 지정)
-    html += '<div class="card"><h3>🎯 2대 매매 공식</h3>' + fxBlock(s, 'f1') + fxBlock(s, 'f2') + '</div>';
+    // 3대 매매 공식 (사용자 지정)
+    html += '<div class="card"><h3>🎯 3대 매매 공식</h3>' + fxBlock(s, 'f1') + fxBlock(s, 'f2') + fxBlock(s, 'f3') + '</div>';
 
     // 볼린저밴드 · 거래량 · 자금흐름
     const cmfV = s.cmf20;
@@ -1700,6 +1782,7 @@
         money(s.ma200, cur) + (s.ma200_dist_pct != null ? ' (' + (s.ma200_dist_pct > 0 ? '+' : '') + s.ma200_dist_pct + '%)' : '') + '</span></div>' +
       '<div class="kv"><span class="k">20일선 / 60일선</span><span class="v">' + money(s.ma20, cur) + ' / ' + money(s.ma60, cur) + '</span></div>' +
       '<div class="kv"><span class="k">RSI(14)</span><span class="v">' + (s.rsi14 == null ? '–' : s.rsi14) + '</span></div>' +
+      '<div class="kv"><span class="k">주봉 RSI(14)</span><span class="v">' + (s.weekly_rsi14 == null ? '–' : s.weekly_rsi14) + '</span></div>' +
       '<div class="kv"><span class="k">거래량 / 20일 평균</span><span class="v">' + (s.vol_ratio == null ? '–' : s.vol_ratio + '배') + ' · ' + esc(s.candle || '') + '</span></div>' +
       '<div class="kv"><span class="k">시가총액</span><span class="v">' + mcapText(s) + '</span></div>' +
     '</div>';
@@ -1740,6 +1823,7 @@
       '<div class="kv"><span class="k">거래량 배수</span><span class="v">오늘 거래량 ÷ 직전 20일 평균 · 2배 이상 = 급증</span></div>' +
       '<div class="kv"><span class="k">공식 ①</span><span class="v">200일선 위 + 3일 내 거래량 2배↑ + 양봉 지지</span></div>' +
       '<div class="kv"><span class="k">공식 ②</span><span class="v">200일선 아래 + RSI≤38 + 볼린저 하단 + 거래량 2배↑</span></div>' +
+      '<div class="kv"><span class="k">공식 ③</span><span class="v">주봉 RSI≤50 + 일봉 RSI≤35 + 테마 대장·시총 Top2 + 거래량 1.5배↑ + 양봉</span></div>' +
       '<div class="kv"><span class="k">200일선 이탈</span><span class="v">음봉으로 200일선을 깨고 내려온 종목 = 관망</span></div>' +
       '<div class="kv"><span class="k">CMF(20일)</span><span class="v">자금흐름 합 ÷ 거래량 합 · -1~+1</span></div>' +
       '<div class="kv"><span class="k">목표가</span><span class="v">야후 집계 애널리스트 평균 (없으면 표기 안 함)</span></div>' +

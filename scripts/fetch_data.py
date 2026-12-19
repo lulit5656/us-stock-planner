@@ -590,6 +590,137 @@ def formula_judge(d):
     }
 
 
+def theme_rank_info(themes, stocks):
+    """종목별 테마 내 시가총액 순위 (공식 3 '대장주·Top2' 판정용).
+
+    themes(THEMES_US/KR)의 대장·구성종목을 모아 테마마다 시가총액 내림차순 순위를 매긴다.
+    반환: {symbol: [{theme_id, theme, role, rank, n}]} — 한 종목이 여러 테마에 있으면 여러 개.
+    """
+    out = {}
+    for t in themes:
+        members = [t["leader"]] + [m for m in t["members"] if m != t["leader"]]
+        present = [sym for sym in members if sym in stocks]
+        ranked = sorted(present, key=lambda sym: (stocks[sym].get("market_cap") or 0), reverse=True)
+        n = len(ranked)
+        for i, sym in enumerate(ranked, 1):
+            out.setdefault(sym, []).append({
+                "theme_id": t["id"], "theme": t["name"],
+                "role": "대장" if sym == t["leader"] else "수혜",
+                "rank": i, "n": n,
+            })
+    return out
+
+
+def formula3_judge(s, w_rsi, theme_entries):
+    """공식 3 — 주봉+일봉 과매도 반등형 (사용자 확정, 2026-12-19).
+
+    ① 주봉 RSI(14) 50 이하  ② 일봉 RSI(14) 35 이하  ③ 테마 대장주 또는 테마 내 시가총액 Top2
+    ④ 거래량 1.5배↑(오늘 또는 최근 3거래일)  ⑤ 당일 양봉 마감
+    5개가 같은 날 겹치면 hit("딱 맞음"), 하나만 빠지면 wait, 3개면 near.
+    """
+    drsi = s.get("rsi14")
+    vol_ratio = s.get("vol_ratio")
+    vol_max3 = s.get("vol_max3")
+    bong = s.get("candle") == "양봉"
+
+    wrsi_ok = bool(w_rsi is not None and w_rsi <= 50)
+    drsi_ok = bool(drsi is not None and drsi <= 35)
+    vol_ok = bool((vol_ratio is not None and vol_ratio >= 1.5) or
+                  (vol_max3 is not None and vol_max3 >= 1.5))
+
+    # ③ 테마 대장이거나 테마 내 시가총액 2위 이내인 테마가 하나라도 있으면 통과
+    ok_entries = [e for e in theme_entries if e["role"] == "대장" or e["rank"] <= 2]
+    if ok_entries:
+        ok_entries.sort(key=lambda e: (0 if e["role"] == "대장" else 1, e["rank"]))
+        e = ok_entries[0]
+        top2_ok = True
+        top2_short = "대장" if e["role"] == "대장" else "Top2"
+        top2_detail = (f"{e['theme']} 대장주 · 시총 {e['rank']}위/{e['n']}종목" if e["role"] == "대장"
+                       else f"{e['theme']} 시총 {e['rank']}위/{e['n']}종목 — Top2")
+    else:
+        top2_ok = False
+        top2_short = "Top2 밖"
+        if theme_entries:
+            e = sorted(theme_entries, key=lambda x: x["rank"])[0]
+            top2_detail = f"{e['theme']} 시총 {e['rank']}위/{e['n']}종목 — Top2 밖"
+        else:
+            top2_detail = "등록 테마 없음 — Top2 밖"
+
+    if vol_ratio is not None and vol_max3 is not None:
+        vol_detail = (f"오늘 {vol_ratio}배 · 최근 3거래일 최대 {vol_max3}배" +
+                      (" — 1.5배 이상" if vol_ok else " — 1.5배 미만"))
+    elif vol_max3 is not None:
+        vol_detail = f"최근 3거래일 최대 {vol_max3}배" + (" — 1.5배 이상" if vol_ok else " — 1.5배 미만")
+    elif vol_ratio is not None:
+        vol_detail = f"오늘 {vol_ratio}배" + (" — 1.5배 이상" if vol_ok else " — 1.5배 미만")
+    else:
+        vol_detail = "거래량 데이터 부족"
+
+    checks = [
+        {"key": "wrsi", "label": "주봉 RSI 50 이하", "ok": wrsi_ok,
+         "detail": (f"주봉 RSI {w_rsi} — 50 이하" if wrsi_ok else
+                    (f"주봉 RSI {w_rsi} — 50 초과" if w_rsi is not None else "주봉 RSI 계산 불가"))},
+        {"key": "drsi", "label": "일봉 RSI 35 이하", "ok": drsi_ok,
+         "detail": (f"일봉 RSI {drsi} — 35 이하" if drsi_ok else
+                    (f"일봉 RSI {drsi} — 35 초과" if drsi is not None else "일봉 RSI 계산 불가"))},
+        {"key": "top2", "label": "대장주·Top2", "ok": top2_ok, "detail": top2_detail},
+        {"key": "volume", "label": "거래량 1.5배↑", "ok": vol_ok, "detail": vol_detail},
+        {"key": "candle", "label": "당일 양봉 마감", "ok": bong, "detail": f"오늘 {s.get('candle') or '–'}"},
+    ]
+    cnt = sum(1 for c in checks if c["ok"])
+
+    vol_txt = (f"{vol_max3}배" if vol_max3 is not None else
+               (f"{vol_ratio}배" if vol_ratio is not None else "–"))
+    if w_rsi is None:
+        f3_key, f3_state = "none", "계산 불가"
+        f3_note = "주봉 데이터가 없어 공식 3을 계산할 수 없습니다."
+    elif cnt == 5:
+        f3_key, f3_state = "hit", "딱 맞음 · 5개 동시"
+        f3_note = (f"주봉 RSI {w_rsi} · 일봉 RSI {drsi}로 주봉·일봉이 함께 과매도이고, "
+                   f"{top2_detail} · 거래량 {vol_txt} · 오늘 양봉까지 5개가 겹쳤습니다. "
+                   "200일선 아래 반등 자리라면 욕심내지 말고 짧게 익절(+5~8%)·손절(-3.5%)로 끊으세요.")
+    elif cnt == 4:
+        if not bong:
+            f3_key, f3_state = "wait", "양봉 대기"
+            f3_note = (f"주봉 RSI {w_rsi} · 일봉 RSI {drsi} · {top2_short} · 거래량 {vol_txt}까지는 맞는데 "
+                       f"오늘 {s.get('candle') or '–'} — 양봉으로 돌아서는 날 확인하고 들어가세요.")
+        elif not vol_ok:
+            f3_key, f3_state = "wait", "거래량 대기"
+            f3_note = (f"주봉 RSI {w_rsi} · 일봉 RSI {drsi} · {top2_short} · 오늘 양봉은 맞는데 "
+                       f"거래량이 {vol_txt} — 1.5배 이상 터지는 날이 진입 자리입니다.")
+        elif not top2_ok:
+            f3_key, f3_state = "wait", "Top2 밖"
+            f3_note = (f"주봉 RSI {w_rsi} · 일봉 RSI {drsi} · 거래량 {vol_txt} · 오늘 양봉까지는 맞지만 "
+                       f"{top2_detail} — 테마 대장·Top2만 통과시키는 기준이라 관찰만 하세요.")
+        elif not drsi_ok:
+            f3_key, f3_state = "wait", "일봉 RSI 대기"
+            f3_note = f"주봉 RSI는 {w_rsi}(50 이하)인데 일봉 RSI가 {drsi} — 35 이하로 식으면 다시 보세요."
+        else:
+            f3_key, f3_state = "wait", "주봉 RSI 대기"
+            f3_note = f"일봉 RSI는 {drsi}(35 이하)인데 주봉 RSI가 {w_rsi} — 50 이하로 내려오면 다시 보세요."
+    elif cnt == 3:
+        f3_key, f3_state = "near", "근접 3/5"
+        overlap = "주봉·일봉 RSI는 겹쳤지만 " if (wrsi_ok and drsi_ok) else ""
+        f3_note = f"{overlap}조건 셋만 맞았습니다 — 5개가 같은 날 겹치는지 다시 확인하세요."
+    else:
+        f3_key, f3_state = "none", "해당 없음"
+        f3_note = f"조건 {cnt}/5 — 공식 3 구간이 아닙니다."
+
+    price = s.get("price")
+    sell = {
+        "t1": round(price * 1.05, 2) if price else None,
+        "t2": round(price * 1.08, 2) if price else None,
+        "stop": round(price * 0.965, 2) if price else None,
+        "note": "단기 반등만 노리고 +5~8% 익절 · -3.5% 손절",
+    }
+    return {
+        "state": f3_state, "key": f3_key, "note": f3_note, "count": cnt,
+        "checks": checks, "weekly_rsi14": w_rsi,
+        "top2": top2_ok, "top2_short": top2_short, "top2_detail": top2_detail,
+        "vol_ok": vol_ok, "sell": sell,
+    }
+
+
 def golden_zone(d):
     price, ma200, rsi = d["price"], d["ma200"], d["rsi14"]
     if not ma200:
@@ -823,7 +954,7 @@ def build_market(key, themes, symbols, digits):
                 "vol_ratio_recent": d["vol_ratio_recent"], "vol_max3": d["vol_max3"],
                 "vol_spike_3d": d["vol_spike_3d"], "vol_spike_days": d["vol_spike_days"],
                 "ma200_break": d["ma200_break"], "ma200_break_ago": d["ma200_break_ago"],
-                "f1": fm["f1"], "f2": fm["f2"],
+                "f1": fm["f1"], "f2": fm["f2"], "f3": None, "weekly_rsi14": None,
                 "bb_upper": d["bb_upper"], "bb_mid": d["bb_mid"], "bb_lower": d["bb_lower"],
                 "bb_pos": d["bb_pos"], "bb_pos_key": d["bb_pos_key"], "bb_pct_b": d["bb_pct_b"],
                 "cmf20": d["cmf20"], "chg5": d["chg5"],
@@ -865,6 +996,8 @@ def build_market(key, themes, symbols, digits):
             dh["rsi14"] = rsi_series(dh["c"], 14)
             if wh.get("c"):
                 wh["rsi14"] = rsi_series(wh["c"], 14)
+            wrs = wh.get("rsi14") or []
+            st["weekly_rsi14"] = wrs[-1] if wrs else None
             os.makedirs(HIST_DIR, exist_ok=True)
             with open(os.path.join(HIST_DIR, f"{sym}.json"), "w", encoding="utf-8") as f:
                 json.dump({"symbol": sym, "currency": cur, "daily": dh, "weekly": wh}, f,
@@ -875,6 +1008,10 @@ def build_market(key, themes, symbols, digits):
             errors.append(f"{sym}: {type(e).__name__} {e}")
             print(f"[{i}/{len(symbols)}] !! {sym} FAILED: {e}")
         time.sleep(0.05)
+    # ── 공식 3 (주봉+일봉 과매도 반등형) — 주봉 RSI·테마 Top2는 전체 종목이 모인 뒤 판정
+    trank = theme_rank_info(themes, stocks)
+    for sym, st in stocks.items():
+        st["f3"] = formula3_judge(st, st.get("weekly_rsi14"), trank.get(sym, []))
     return stocks, errors
 
 
