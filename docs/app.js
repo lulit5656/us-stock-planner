@@ -1632,8 +1632,13 @@
       svg += '<text x="' + (padL + pw + 4) + '" y="' + r1(l.ly) + '" class="pat-lv" fill="' + l.c + '">' + l.t + '</text>';
     });
 
-    /* 초록 구간 라벨 — 박스 오른쪽 바로 위 */
-    svg += '<text x="' + r1(padL + pw) + '" y="' + r1(clamp(zyt - 3, 10, H - 4)) + '" text-anchor="end" class="pat-pt" fill="#15803d">기다릴 자리</text>';
+    /* 초록 구간 라벨 — 박스 오른쪽 위에 초록 꼬리표 */
+    const tagW = 52, tagH = 13;
+    const tagX = padL + pw - tagW;
+    let tagY = zyt - tagH - 2;
+    if (tagY < 1) tagY = Math.min(zyb + 2, H - tagH - 1);
+    svg += '<rect x="' + r1(tagX) + '" y="' + r1(tagY) + '" width="' + tagW + '" height="' + tagH + '" rx="3" fill="#15803d" opacity=".92"/>';
+    svg += '<text x="' + r1(tagX + tagW / 2) + '" y="' + r1(tagY + tagH - 3) + '" text-anchor="middle" class="pat-lv" fill="#fff">기다릴 자리</text>';
 
     /* 과거 저항 막힘 점 */
     (it.peaks || []).forEach((p, idx) => {
