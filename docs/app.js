@@ -10,10 +10,12 @@
     market: 'us',
     data: null,
     hist: {},
+    patterns: null,
     watch: [],
     view: 'home',
     arg: null,
     screenTab: 'all',
+    patFilter: 'all',
     chart: null,
     charts: null,
     colorUp: '#e0342b',
@@ -303,6 +305,18 @@
     throw lastErr || new Error('차트 데이터 없음');
   }
 
+  /* 🦇 차트 패턴(배트·가틀리·W자 쌍바닥) — scripts/pattern_scan.py 가 만든 patterns.json */
+  async function loadPatterns() {
+    if (window.__PATTERNS__) { state.patterns = window.__PATTERNS__; return; }
+    try {
+      const res = await fetch('data/patterns.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) throw new Error('패턴 응답 ' + res.status);
+      state.patterns = await res.json();
+    } catch (e) {
+      state.patterns = null;
+    }
+  }
+
   /* ---------------------------------------------------------------- route */
   function parseHash() {
     const raw = (location.hash || '').replace(/^#\/?/, '');
@@ -328,6 +342,7 @@
     state.market = r.market;
     state.view = r.view;
     state.arg = r.arg;
+    if (state.view === 'pattern' && state.market === 'fx') state.market = 'us';
     if (state.charts) { state.charts.forEach((c) => { try { c.remove(); } catch (e) { /* ignore */ } }); state.charts = null; }
     if (state.chart) { try { state.chart.remove(); } catch (e) {} state.chart = null; }
     if (state.ro) { try { state.ro.disconnect(); } catch (e) {} state.ro = null; }
@@ -341,6 +356,8 @@
       html = '<div class="empty">데이터를 불러오는 중…</div>';
     } else if (state.market === 'fx') {
       html = (state.view === 'rate') ? viewFxDetail(r.arg) : viewFxHome();
+    } else if (state.view === 'pattern') {
+      html = viewPattern();
     } else if (state.view === 'map') {
       html = viewMap();
     } else if (state.view === 'theme') {
@@ -1458,6 +1475,183 @@
     return html;
   }
 
+  /* ---------------------------------------------------------------- pattern (🦇 배트·가틀리 + W자 쌍바닥) */
+  function patLabel(it) {
+    if (it.group === 'w') return '🇼 W자 쌍바닥';
+    const nm = it.kind === 'bat' ? '🦇 배트' : '📐 가틀리';
+    return nm + (it.grade === 'exact' ? ' · 정확 일치' : ' · 유사 M자');
+  }
+  function patCls(it) {
+    if (it.group === 'w') return 'w';
+    if (it.grade !== 'exact') return 'sim';
+    return it.kind === 'bat' ? 'exact' : 'gartley';
+  }
+  function patRrText(rr) {
+    if (rr == null) return '–';
+    return '1 : ' + (rr >= 10 ? Math.round(rr) : Number(rr).toFixed(1));
+  }
+
+  /* 인라인 SVG — 실제 종가선 + X-A-B-C-D(또는 L1-H1-L2) 파란 삼각형 + 목표·진입·손절 수평선 */
+  function patSvg(it) {
+    const W = 340, H = 172;
+    const padL = 8, padR = 54, padT = 16, padB = 18;
+    const pw = W - padL - padR, ph = H - padT - padB;
+    const s = it.series || [];
+    const pts = it.points || [];
+    if (s.length < 2 || pts.length < 3) return '';
+    let mn = Infinity, mx = -Infinity;
+    s.forEach((v) => { if (v < mn) mn = v; if (v > mx) mx = v; });
+    pts.forEach((p) => { if (p.p < mn) mn = p.p; if (p.p > mx) mx = p.p; });
+    [it.entry, it.target, it.stop].forEach((v) => {
+      if (v == null) return;
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+    });
+    const d0 = (mx - mn) || 1;
+    mn -= d0 * 0.07; mx += d0 * 0.07;
+    const xOf = (i) => padL + (i / (s.length - 1)) * pw;
+    const yOf = (p) => padT + (1 - (p - mn) / (mx - mn)) * ph;
+    const r1 = (v) => Math.round(v * 10) / 10;
+
+    let line = '';
+    s.forEach((v, i) => { line += (i ? 'L' : 'M') + r1(xOf(i)) + ' ' + r1(yOf(v)); });
+    const baseY = padT + ph;
+    const area = line + 'L' + r1(xOf(s.length - 1)) + ' ' + baseY + 'L' + r1(xOf(0)) + ' ' + baseY + 'Z';
+
+    let svg = '<svg class="pat-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(it.symbol) + ' 패턴 차트">';
+    svg += '<path d="' + area + '" fill="currentColor" opacity=".07"/>';
+    svg += '<path d="' + line + '" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>';
+
+    /* 수평선: 목표 · 진입 · 손절 (라벨 겹침 방지) */
+    const lv = [];
+    if (it.target != null) lv.push({ y: yOf(it.target), c: '#e0342b', t: '목표', d: '5 3' });
+    if (it.entry != null) lv.push({ y: yOf(it.entry), c: '#0f9d58', t: '진입', d: '' });
+    if (it.stop != null) lv.push({ y: yOf(it.stop), c: '#1673e6', t: '손절', d: '5 3' });
+    lv.forEach((l) => { l.ly = clamp(l.y + 3, 10, H - 4); });
+    const byY = lv.slice().sort((a, b) => a.ly - b.ly);
+    for (let i = 1; i < byY.length; i++) {
+      if (byY[i].ly - byY[i - 1].ly < 10.5) byY[i].ly = byY[i - 1].ly + 10.5;
+    }
+    const over = byY.length ? byY[byY.length - 1].ly - (H - 4) : 0;
+    if (over > 0) byY.forEach((l) => { l.ly -= over; });
+    lv.forEach((l) => {
+      svg += '<line x1="' + padL + '" y1="' + r1(l.y) + '" x2="' + r1(padL + pw) + '" y2="' + r1(l.y) + '" stroke="' + l.c + '" stroke-width="1.1"' +
+        (l.d ? ' stroke-dasharray="' + l.d + '"' : '') + '/>';
+      svg += '<text x="' + (padL + pw + 4) + '" y="' + r1(l.ly) + '" class="pat-lv" fill="' + l.c + '">' + l.t + '</text>';
+    });
+
+    /* 패턴 점 — 파란 삼각형(저점 ▲ / 고점 ▼)과 라벨 */
+    let poly = '';
+    pts.forEach((p) => { poly += (poly ? 'L' : 'M') + r1(xOf(p.i)) + ' ' + r1(yOf(p.p)); });
+    svg += '<path d="' + poly + '" fill="none" stroke="#2563eb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+    pts.forEach((p) => {
+      const x = xOf(p.i), y = yOf(p.p);
+      const isHigh = (p.k === 'A' || p.k === 'C' || p.k === 'H1');
+      const tri = isHigh
+        ? r1(x) + ',' + r1(y + 5) + ' ' + r1(x - 4.2) + ',' + r1(y - 3) + ' ' + r1(x + 4.2) + ',' + r1(y - 3)
+        : r1(x) + ',' + r1(y - 5) + ' ' + r1(x - 4.2) + ',' + r1(y + 3) + ' ' + r1(x + 4.2) + ',' + r1(y + 3);
+      svg += '<polygon points="' + tri + '" fill="#2563eb"/>';
+      const ly = isHigh ? clamp(y - 8, 9, H - 2) : clamp(y + 14, 10, H - 2);
+      svg += '<text x="' + r1(x) + '" y="' + r1(ly) + '" text-anchor="middle" class="pat-pt" fill="#2563eb">' + esc(p.k) + '</text>';
+    });
+    svg += '</svg>';
+    return svg;
+  }
+
+  function patCard(it) {
+    const cur = it.currency === 'KRW' ? 'KRW' : 'USD';
+    const isW = it.group === 'w';
+    const r = it.ratios || {};
+    const ratioTxt = isW
+      ? ('저점 간격 ' + (r.gap > 0 ? '+' : '') + Number(r.gap).toFixed(1) + '% · 현재가 L2의 ' + Number(r.hold).toFixed(2) + '배')
+      : ('AB ' + Number(r.ab).toFixed(2) + ' · BC ' + Number(r.bc).toFixed(2) + ' · AD ' + Number(r.ad).toFixed(2));
+    const stopName = isW ? ('손절 (' + (it.stop_k || 'L1') + ')') : '손절 (X)';
+    const tgtName = isW ? '목표 (H1)' : '목표 (A)';
+    const kw = cur === 'USD' ? krwApprox(it.price, cur) : '';
+    const rsi = it.rsi14 == null ? '–' : Number(it.rsi14).toFixed(1);
+    const wrsi = it.wrsi == null ? '–' : Number(it.wrsi).toFixed(1);
+    const upCls = it.up_pct > 0 ? 'up' : 'flat';
+    const dnCls = it.dn_pct < 0 ? 'down' : 'flat';
+    return '<article class="pcard" data-go="' + href(it.market, 'stock', it.symbol) + '">' +
+      '<div class="p-head">' +
+        '<div class="p-l">' +
+          '<span class="pbadge ' + patCls(it) + '">' + patLabel(it) + '</span>' +
+          '<div class="p-nm">' + esc(it.name) + ' <span class="p-sym">' + esc(it.symbol) + ' · ' + (it.market === 'us' ? 'US' : 'KR') + '</span></div>' +
+        '</div>' +
+        '<div class="p-r">' +
+          '<div class="p-px">' + money(it.price, cur) + '</div>' +
+          '<div class="p-ch ' + pctCls(it.change_pct) + '">' + pct(it.change_pct) + '</div>' +
+          (kw ? '<div class="p-krw">' + esc(kw) + '</div>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="p-chart">' + patSvg(it) + '</div>' +
+      '<div class="p-levels">' +
+        '<div><span>진입 (현재가)</span><b>' + money(it.entry, cur) + '</b></div>' +
+        '<div><span>' + tgtName + '</span><b>' + money(it.target, cur) + '</b><i class="' + upCls + '">' + (it.up_pct == null ? '' : (it.up_pct > 0 ? '+' : '') + it.up_pct + '%') + '</i></div>' +
+        '<div><span>' + stopName + '</span><b>' + money(it.stop, cur) + '</b><i class="' + dnCls + '">' + (it.dn_pct == null ? '' : it.dn_pct + '%') + '</i></div>' +
+      '</div>' +
+      '<div class="p-meta">' +
+        '<span class="pm">' + esc(ratioTxt) + '</span>' +
+        '<span class="pm">RSI ' + rsi + ' / 주봉 ' + wrsi + '</span>' +
+        '<span class="pm rr">손익비 <b>' + patRrText(it.rr) + '</b></span>' +
+        '<span class="pm go">차트·상세 ›</span>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function viewPattern() {
+    const pat = state.patterns;
+    const f = state.patFilter || 'all';
+    const head = '<div class="pagehead"><button class="backbtn" data-go="' + href('us', 'home') + '">‹</button>' +
+      '<div><h2>🦇 패턴 스캐너</h2><div class="ph-sub">배트 · 가틀리 하모닉 + W자 쌍바닥 · 최근 180거래일 피벗(5.5%) 기준</div></div></div>';
+    if (!pat) {
+      return head + '<div class="empty">패턴 데이터를 불러오지 못했습니다.<br>잠시 후 다시 열어 주세요.</div>';
+    }
+    const items = pat.items || [];
+    const c = pat.counts || {};
+    const cnt = {
+      all: items.length,
+      harmonic: items.filter((x) => x.group === 'harmonic').length,
+      w: items.filter((x) => x.group === 'w').length,
+      kr: items.filter((x) => x.market === 'kr').length,
+      us: items.filter((x) => x.market === 'us').length,
+    };
+
+    let html = head;
+    html += '<div class="pat-sum">' +
+      '<div class="ps exact"><b>' + (c.harmonic_exact || 0) + '</b><span>정확 일치</span><i>배트 ' + (c.bat_exact || 0) + ' · 가틀리 ' + (c.gartley_exact || 0) + '</i></div>' +
+      '<div class="ps sim"><b>' + (c.harmonic_similar || 0) + '</b><span>유사 M자</span><i>배트 ' + (c.bat_similar || 0) + ' · 가틀리 ' + (c.gartley_similar || 0) + '</i></div>' +
+      '<div class="ps w"><b>' + (c.w || 0) + '</b><span>W자 쌍바닥</span><i>저점 ±4.5% 이내</i></div>' +
+    '</div>';
+
+    html += '<div class="pat-note">💡 참고용 차트 패턴 — 실제 매수는 <b>4중 필터·뉴스</b>와 함께 확인하세요. ' +
+      '전체 ' + (c.scanned || 0) + '종목 · ' + esc((pat.generated_at_kst || '').replace(' KST', '')) + ' 기준</div>';
+
+    const tabs = [['all', '전체'], ['harmonic', '🦇 배트·하모닉'], ['w', '🇼 W자 쌍바닥'], ['kr', '🇰🇷 국장'], ['us', '🇺🇸 미장']];
+    html += '<div class="fx-tabs pat-tabs">' + tabs.map((t) =>
+      '<button class="fx-tab' + (f === t[0] ? ' on' : '') + '" data-pf="' + t[0] + '">' + t[1] + ' <b>' + (cnt[t[0]] || 0) + '</b></button>').join('') + '</div>';
+
+    const list = items.filter((it) => {
+      if (f === 'harmonic') return it.group === 'harmonic';
+      if (f === 'w') return it.group === 'w';
+      if (f === 'kr') return it.market === 'kr';
+      if (f === 'us') return it.market === 'us';
+      return true;
+    });
+
+    html += list.length
+      ? '<div class="pat-list">' + list.map(patCard).join('') + '</div>'
+      : '<div class="empty">조건에 맞는 패턴이 없습니다.<br>필터를 바꿔 보세요.</div>';
+
+    html += '<details class="cheat pat-guide"><summary>📐 패턴 판정 기준 · 비율 읽는 법</summary><div class="cheat-b">' +
+      '<div class="cheat-row"><div class="cheat-t">🦇 배트 (0.886)</div><div class="cheat-c">정확: AB 0.30~0.60 · BC 0.38~0.89 · AD 0.80~0.98<br>유사 M자: AB 0.25~0.85 · BC 0.30~1.05 · AD 0.60~1.15</div><div class="cheat-s">D(0.886)에서 반등 → 목표 A · 손절 X</div></div>' +
+      '<div class="cheat-row"><div class="cheat-t">📐 가틀리 (0.786)</div><div class="cheat-c">정확: AB 0.55~0.72 · BC 0.38~0.89 · AD 0.70~0.86<br>유사: AB 0.50~0.78 · BC 0.30~1.05 · AD 0.65~0.92</div><div class="cheat-s">D(0.786)에서 반등 → 목표 A · 손절 X</div></div>' +
+      '<div class="cheat-row"><div class="cheat-t">🇼 W자 쌍바닥</div><div class="cheat-c">L1 → H1 → L2 (L2는 L1 대비 ±4.5% 이내) · 현재가 L2의 0.97~1.07배에서 버팀</div><div class="cheat-s">목표 H1(넥라인) · 손절 L1(더 낮은 바닥이면 L2)</div></div>' +
+      '<div class="cheat-row"><div class="cheat-t">비율 읽는 법</div><div class="cheat-c">AB = (A−B)/(A−X) ← B가 XA를 되돌린 비율 · BC = (C−B)/(A−B) · AD = (A−D)/(A−X) ← D가 XA를 되돌린 비율</div></div>' +
+    '</div></details>';
+    return html;
+  }
+
   /* ---------------------------------------------------------------- spike */
   function viewSpike() {
     const m = marketOf(state.market);
@@ -2300,11 +2494,16 @@
   /* ---------------------------------------------------------------- events */
   function bindEvents() {
     document.addEventListener('click', (e) => {
-      const t = e.target.closest('[data-go],[data-star],[data-nav],[data-market],[data-search],[data-search-pick],[data-chart],[data-tg],[data-fx]');
+      const t = e.target.closest('[data-go],[data-star],[data-nav],[data-market],[data-search],[data-search-pick],[data-chart],[data-tg],[data-fx],[data-pf]');
       if (!t) return;
 
       if (t.dataset.fx) {
         state.screenTab = t.dataset.fx;
+        route();
+        return;
+      }
+      if (t.dataset.pf) {
+        state.patFilter = t.dataset.pf;
         route();
         return;
       }
@@ -2326,6 +2525,7 @@
         const nav = t.dataset.nav;
         if (nav === 'search') { openSearch(''); return; }
         closeSearch();
+        if (nav === 'pattern') { go(href(state.market === 'kr' ? 'kr' : 'us', 'pattern')); return; }
         go(href(state.market, nav));
         return;
       }
@@ -2370,7 +2570,7 @@
       }
       if (e.target.closest('#btnReload')) {
         toast('최신 데이터를 다시 불러옵니다');
-        loadData().then(() => route()).catch(() => toast('새로고침 실패 — 잠시 후 다시'));
+        loadData().then(() => loadPatterns()).then(() => route()).catch(() => toast('새로고침 실패 — 잠시 후 다시'));
       }
     });
 
@@ -2415,6 +2615,7 @@
       $('#stamp').textContent = '오프라인';
       return;
     }
+    await loadPatterns();
     route();
   }
 

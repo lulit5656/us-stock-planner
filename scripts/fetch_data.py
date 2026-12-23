@@ -1391,6 +1391,16 @@ def build_fx():
     return items, errors
 
 
+def _write_patterns(result):
+    """🦇 차트 패턴(배트·가틀리·W자 쌍바닥) — hist 를 읽어 docs/data/patterns.json 생성."""
+    try:
+        import pattern_scan
+        pres = pattern_scan.write_patterns(result)
+        print(pattern_scan.summary_line(pres))
+    except Exception as e:  # noqa: BLE001
+        print(f"! 패턴 스캔 실패: {type(e).__name__} {e}")
+
+
 def main():
     t0 = time.time()
     os.makedirs(DATA_DIR, exist_ok=True)
@@ -1412,6 +1422,7 @@ def main():
         with open(path, "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False, separators=(",", ":"))
         print(f"저장: {path} · 환율·금 {len(fx_items)}종 · {time.time()-t0:.0f}초")
+        _write_patterns(result)
         return 1 if fx_errors else 0
 
     result = {
@@ -1474,6 +1485,7 @@ def main():
         json.dump(result, f, ensure_ascii=False, separators=(",", ":"))
     total = sum(len(result["markets"][k]["stocks"]) for k in result["markets"])
     print(f"\n저장: {path} ({os.path.getsize(path)/1024:.0f}KB) · 총 {total}종목 + 환율·금 {len(fx_items)}종 · {time.time()-t0:.0f}초")
+    _write_patterns(result)
     errs = [e for k in result["markets"] for e in result["markets"][k]["errors"]] + fx_errors
     if errs:
         print("실패:", errs[:10])
