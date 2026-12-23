@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""🦇 차트 패턴 스캐너 — 배트·가틀리 하모닉 + W자 쌍바닥.
+"""🦇 차트 패턴 스캐너 — 배트·가틀리 하모닉 + W자 쌍바닥 + 🟩 저항→지지 눌림목.
 
 `docs/data/hist/{종목}.json` 의 일봉(OHLC) 최근 180거래일을 피벗(ZigZag 5%)으로
 자르고, 하모닉 5점(X-A-B-C-D) 및 쌍바닥 3점(L1-H1-L2)을 찾아
@@ -14,6 +14,16 @@
 - 🇼 W자 쌍바닥      : L1→H1→L2(L2 가 L1 대비 ±4.5% 이내), L1→H1·H1→L2 각 3거래일↑,
                        H1 반등폭 6%↑, 현재가 L2의 0.97~1.05배(또는 L2→H1 진행률 35% 이내),
                        손익비 (H1-현재가)/(현재가-min(L1,L2)) 1.5↑
+- 🟩 저항→지지 눌림목
+    ① 상승 추세: MA20 우상향(오늘 MA20 > 5거래일 전 또는 10거래일 전) · 현재가 ≥ MA20×0.96
+    ② 저항 구간: 최근 180거래일(최근 3거래일 제외) 스윙 고점 중 서로 ±2.5% 이내이면서
+                최소 5거래일 떨어진 고점이 2번 이상인 가격대 (초록 박스)
+    ③ 돌파 후 눌림: 그 상단을 종가 기준 +3%↑ 돌파한 뒤 최고가(전고점)를 만들고,
+                   현재가가 zone_low×0.985 ≤ 현재가 ≤ zone_high×1.04 로 되돌아와 버팀
+                   (최근 3거래일 종가가 손절선 아래로 마감하지 않음)
+    ④ 빨간 손절선: zone_low × 0.975
+    ⑤ 목표가: 돌파 이후 기록한 최고가(전고점) · 손익비 RR 함께 계산
+  93종목 전체를 이 필터로 훑은 요약 퍼널(`sr_funnel`)을 patterns.json 에 함께 저장한다.
 
 비율 정의(상승 패턴: X·B·D 저점, A·C 고점)
 - AB = (A - B) / (A - X)  ← B가 XA를 되돌린 비율
@@ -45,6 +55,21 @@ W_HOLD = (0.97, 1.05) # 현재가 / L2 허용 범위 (아직 L2 부근)
 W_PROGRESS = 0.35     # (현재가 - L2) / (H1 - L2) 허용 상한 (넥라인까지 35% 이내)
 W_MIN_BOUNCE = 0.06   # H1 이 저점보다 최소 6% 높아야 함
 W_MIN_RR = 1.5        # 손익비 최소 1:1.5
+
+# 🟩 저항→지지 눌림목 (S/R Flip)
+SR_WINDOW = 180            # 최근 180거래일
+SR_SWING_WIN = 3           # 좌우 3봉 중 최고봉을 스윙 고점으로
+SR_SWING_PROM = 0.025      # 고점 뒤 10봉 안에 저가가 2.5%↑ 내려와야 '막힌' 고점
+SR_ZONE_TOL = 0.025        # 저항 가격대 묶음 허용 오차 ±2.5%
+SR_MIN_SEP = 5             # 두 고점 사이 최소 거래일
+SR_ZONE_MAXW = 0.055       # 구간 폭 상한 (5.5%)
+SR_BREAK_PCT = 0.03        # 종가 기준 구간 상단 +3%↑ 돌파
+SR_RALLY_MIN = 0.05        # 돌파 후 최소 +5% 반등(전고점)이 있어야 눌림으로 인정
+SR_STOP_PCT = 0.975        # 빨간 손절선 = zone_low × 0.975
+SR_ZONE_LO = 0.985         # 현재가 하한 = zone_low × 0.985
+SR_ZONE_HI = 1.04          # 현재가 상한 = zone_high × 1.04
+SR_NEAR_HI = 1.10          # 대기(곧 구간에 닿을 위) 상한 = zone_high × 1.10
+SR_MA20_TOL = 0.96         # 현재가 ≥ MA20 × 0.96
 
 NOTE = "참고용 차트 패턴(실제 매수는 4중 필터·뉴스와 함께 확인)"
 
@@ -243,11 +268,198 @@ def find_double_bottom(piv, highs, lows, closes, n):
     return out
 
 
+# ───────────────────────────────────────────────────────────── 🟩 저항→지지 눌림목
+def _sma(vals, period):
+    """단순이동평균 배열 (앞의 period-1 개는 None)."""
+    out = [None] * len(vals)
+    run = 0.0
+    for i, v in enumerate(vals):
+        run += v
+        if i >= period:
+            run -= vals[i - period]
+        if i >= period - 1:
+            out[i] = run / period
+    return out
+
+
+def sr_swing_highs(hi, lo, n):
+    """저항이 된 스윙 고점 (최근 3거래일 제외).
+    좌우 3봉 중 최고(같은 값이 이어지면 앞 봉만)이면서, 고점 뒤 10봉 안에
+    저가가 2.5% 이상 내려와 '막힘'이 확인된 봉만."""
+    out = []
+    w = SR_SWING_WIN
+    for i in range(w, n - 3):               # i ≤ n-4 → 최근 3거래일 제외
+        if hi[i] < max(hi[i - w:i + w + 1]):
+            continue
+        if hi[i] <= max(hi[i - w:i]):      # 평평한 고점은 앞 봉 하나만
+            continue
+        if min(lo[i + 1:min(n, i + 11)]) > hi[i] * (1 - SR_SWING_PROM):
+            continue
+        out.append(i)
+    return out
+
+
+def sr_zones(shs, hi):
+    """스윙 고점 묶음 → 저항 구간 [{low, high, peaks:[idx...]}].
+    서로 ±2.5% 이내 고점이 2번 이상이고, 그 사이가 5거래일 이상 떨어져야 한다."""
+    zones = []
+    used = set()
+    for a, i in enumerate(shs):
+        if i in used:
+            continue
+        grp = [i] + [j for j in shs[a + 1:] if abs(hi[j] / hi[i] - 1) <= SR_ZONE_TOL]
+        used.update(grp)
+        if len(grp) < 2:
+            continue
+        if not any(grp[y] - grp[x] >= SR_MIN_SEP
+                   for x in range(len(grp)) for y in range(x + 1, len(grp))):
+            continue
+        zl = min(hi[k] for k in grp)
+        zh = max(hi[k] for k in grp)
+        if zl <= 0 or zh / zl - 1 > SR_ZONE_MAXW:
+            continue
+        zones.append({"low": zl, "high": zh, "peaks": grp})
+    return zones
+
+
+def _sr_item(sym, meta, cand, hi, c, t, n):
+    z = cand["z"]
+    zl, zh = z["low"], z["high"]
+    peaks = z["peaks"]
+    b = cand["b"]
+    tgt = cand["tgt"]
+    stop = cand["stop"]
+    px = meta.get("price")
+    if px is None:
+        px = c[-1]
+    curr = meta.get("currency") or ("KRW" if sym.endswith((".KS", ".KQ")) else "USD")
+
+    # 차트는 첫 저항 고점 ~ 돌파 ~ 오늘을 모두 담는다 (최소 최근 45봉).
+    # 20일선은 앞 19봉까지 같이 실어 화면에서 직접 계산한다 (응답 용량 절약).
+    start = max(0, min(min(peaks) - 10, b - 10))
+    start = min(start, max(0, n - 45))
+    pre_start = max(0, start - 19)
+    chart0 = start - pre_start
+    series = [round(x, 2) for x in c[pre_start:]]
+
+    entry = round(px, 2)
+    target = round(tgt, 2)
+    stop_r = round(stop, 2)
+    rr = None
+    if entry > stop_r and target > entry:
+        rr = round((target - entry) / (entry - stop_r), 2)
+    up_pct = round((target / entry - 1) * 100, 1) if entry else None
+    dn_pct = round((stop_r / entry - 1) * 100, 1) if entry else None
+    return {
+        "symbol": sym,
+        "market": meta.get("market"),
+        "name": meta.get("name") or sym,
+        "currency": curr,
+        "group": "sr",
+        "kind": "sr_flip",
+        "grade": "flip",
+        "price": entry,
+        "change_pct": meta.get("change_pct"),
+        "rsi14": meta.get("rsi14"),
+        "wrsi": meta.get("weekly_rsi14"),
+        "ratios": {
+            "touches": len(peaks),                     # 저항에서 막힌 횟수
+            "width": round((zh / zl - 1) * 100, 1),    # 초록 구간 폭 %
+            "break_pct": round((c[b] / zh - 1) * 100, 1),  # 돌파일 종가가 구간 상단 대비 +%
+            "pullback": round((entry / tgt - 1) * 100, 1),  # 전고점 대비 현재가 %
+            "above": round((entry / zh - 1) * 100, 1),      # 현재가가 구간 상단 대비 %
+        },
+        "zone_low": round(zl, 2),
+        "zone_high": round(zh, 2),
+        "peaks": [{"i": k - start, "p": round(hi[k], 2)} for k in peaks],
+        "breakout": {"i": b - start, "c": round(c[b], 2)},
+        "entry": entry,
+        "target": target,
+        "stop": stop_r,
+        "stop_k": "zone_low",
+        "rr": rr,
+        "up_pct": up_pct,
+        "dn_pct": dn_pct,
+        "chart0": chart0,
+        "series": series,
+    }
+
+
+def scan_sr_symbol(sym, meta, hist):
+    """🟩 저항→지지 눌림목 판정. 반환 (status, item|None).
+    status: 'not_uptrend' | 'no_zone' | 'hit' | 'near'
+      near = 상승 추세 + 돌파 이력은 있지만 아직 구간 위 4~10%에서 기다리는 종목."""
+    d = hist.get("daily") or {}
+    hi_all = d.get("h") or []
+    lo_all = d.get("l") or []
+    c_all = d.get("c") or []
+    t_all = d.get("t") or []
+    if len(c_all) < 60:
+        return "no_zone", None
+    px = meta.get("price")
+    if px is None:
+        px = c_all[-1]
+    ma = _sma(c_all, 20)
+    if ma[-1] is None or ma[-6] is None or ma[-11] is None:
+        return "no_zone", None
+    # ① 상승 추세 — 20일선 우상향 + 현재가가 20일선을 크게 이탈하지 않음
+    if not ((ma[-1] > ma[-6] or ma[-1] > ma[-11]) and px >= ma[-1] * SR_MA20_TOL):
+        return "not_uptrend", None
+
+    n = min(SR_WINDOW, len(c_all))
+    hi, lo, c, t = hi_all[-n:], lo_all[-n:], c_all[-n:], t_all[-n:]
+    # ② 저항→지지 구간 (초록 박스)
+    shs = sr_swing_highs(hi, lo, n)
+    zones = sr_zones(shs, hi)
+    if not zones:
+        return "no_zone", None
+
+    hit = None      # (key, cand)
+    near = None     # (above, cand)
+    for z in zones:
+        zl, zh = z["low"], z["high"]
+        lastp = max(z["peaks"])
+        # ③ 돌파 — 구간 상단을 종가 기준 +3%↑ 뚫은 첫 날
+        b = None
+        for k in range(lastp + 1, n):
+            if c[k] >= zh * (1 + SR_BREAK_PCT):
+                b = k
+                break
+        if b is None:
+            continue
+        # ⑤ 목표 = 돌파 이후 최고가(전고점). 돌파 후 반등이 +5% 미만이면 아직 눌림이 아님
+        seg = hi[b:]
+        tgt_i = b + max(range(len(seg)), key=lambda q: seg[q])
+        tgt = hi[tgt_i]
+        if tgt < zh * (1 + SR_RALLY_MIN):
+            continue
+        # ④ 빨간 손절선 — 최근 3거래일 종가가 이 선 아래로 마감하지 않아야
+        stop = zl * SR_STOP_PCT
+        if min(c[-3:]) < stop:
+            continue
+        if zl * SR_ZONE_LO <= px <= zh * SR_ZONE_HI:
+            cand = {"z": z, "b": b, "tgt": tgt, "tgt_i": tgt_i, "stop": stop}
+            key = (-len(z["peaks"]), -lastp)       # 닿은 횟수 많고 최근 구간 우선
+            if hit is None or key < hit[0]:
+                hit = (key, cand)
+        elif zh * SR_ZONE_HI < px <= zh * SR_NEAR_HI:
+            above = px / zh - 1
+            if near is None or above < near[0]:
+                near = (above, {"z": z, "b": b, "tgt": tgt, "stop": stop})
+    if hit:
+        return "hit", _sr_item(sym, meta, hit[1], hi, c, t, n)
+    if near:
+        return "near", None
+    return "no_zone", None
+
+
 # ───────────────────────────────────────────────────────────── 종목 단위
 KIND_ORDER = {"bat": 0, "gartley": 1, "double_bottom": 2}
 
 
 def _grade_rank(it):
+    if it["group"] == "sr":
+        return -1
     if it["group"] == "w":
         return 2
     return 0 if it["grade"] == "exact" else 1
@@ -337,6 +549,9 @@ def build_patterns(stocks, hist_dir=HIST_DIR, now=None):
     """stocks.json(dict)과 hist 폴더로 patterns.json dict를 만든다."""
     now = now or datetime.now(timezone.utc)
     items = []
+    sr_items = []
+    sr_funnel = {"total": 0, "not_uptrend": 0, "no_zone_or_not_at_zone": 0,
+                 "hits": 0, "near_zone": 0}
     scanned = 0
     errors = []
     for mk in ("us", "kr"):
@@ -346,11 +561,26 @@ def build_patterns(stocks, hist_dir=HIST_DIR, now=None):
                     hist = json.load(f)
                 scanned += 1
                 items += scan_symbol(sym, st, hist)
+                # 🟩 저항→지지 눌림목 — 93종목 전체를 훑어 요약 퍼널을 만든다
+                status, sr_it = scan_sr_symbol(sym, st, hist)
+                sr_funnel["total"] += 1
+                if status == "not_uptrend":
+                    sr_funnel["not_uptrend"] += 1
+                elif status == "hit":
+                    sr_funnel["hits"] += 1
+                    sr_items.append(sr_it)
+                else:
+                    sr_funnel["no_zone_or_not_at_zone"] += 1
+                    if status == "near":
+                        sr_funnel["near_zone"] += 1
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{sym}: {type(e).__name__} {e}")
+    items += sr_items
 
     def rank(it):
         base = _grade_rank(it)
+        if it["group"] == "sr":
+            return (base, -(it.get("rr") or 0))
         if it["group"] == "w":
             return (base, -(it["ratios"].get("bounce") or 0))
         return (base, 0 if it["kind"] == "bat" else 1, -(it.get("rr") or 0))
@@ -358,6 +588,7 @@ def build_patterns(stocks, hist_dir=HIST_DIR, now=None):
 
     counts = {
         "scanned": scanned,
+        "sr_flip": sum(1 for x in items if x["group"] == "sr"),
         "bat_exact": sum(1 for x in items if x["kind"] == "bat" and x["grade"] == "exact"),
         "bat_similar": sum(1 for x in items if x["kind"] == "bat" and x["grade"] == "similar"),
         "gartley_exact": sum(1 for x in items if x["kind"] == "gartley" and x["grade"] == "exact"),
@@ -381,6 +612,7 @@ def build_patterns(stocks, hist_dir=HIST_DIR, now=None):
             "errors": errors,
         },
         "counts": counts,
+        "sr_funnel": sr_funnel,
         "items": items,
     }
 
@@ -396,8 +628,12 @@ def write_patterns(stocks, out_path=None, hist_dir=HIST_DIR):
 
 def summary_line(res):
     c = res.get("counts") or {}
-    return ("🦇 패턴 스캔: %d종목 · 배트 정확 %d / 유사 %d · 가틀리 정확 %d / 유사 %d · W자 쌍바닥 %d · 항목 %d개"
-            % (c.get("scanned", 0), c.get("bat_exact", 0), c.get("bat_similar", 0),
+    f = res.get("sr_funnel") or {}
+    return ("🦇 패턴 스캔: %d종목 · 🟩 저항→지지 %d (상승 추세 아님 %d · 구간 대기 아님 %d · 대기 %d) · "
+            "배트 정확 %d / 유사 %d · 가틀리 정확 %d / 유사 %d · W자 쌍바닥 %d · 항목 %d개"
+            % (c.get("scanned", 0), c.get("sr_flip", 0), f.get("not_uptrend", 0),
+               f.get("no_zone_or_not_at_zone", 0), f.get("near_zone", 0),
+               c.get("bat_exact", 0), c.get("bat_similar", 0),
                c.get("gartley_exact", 0), c.get("gartley_similar", 0), c.get("w", 0), c.get("total", 0)))
 
 
@@ -407,7 +643,12 @@ def main():
     res = write_patterns(stocks)
     print(summary_line(res))
     for it in res["items"]:
-        if it["group"] == "w":
+        if it["group"] == "sr":
+            print("  SR  %-10s %-12s 현재 %s · 구간 %s~%s · 손절 %s · 목표 %s · RR %s · 저항 %d번 · 돌파 +%s%%"
+                  % (it["symbol"], it["name"], it["price"], it["zone_low"], it["zone_high"],
+                     it["stop"], it["target"], it.get("rr"), it["ratios"].get("touches"),
+                     it["ratios"].get("break_pct")))
+        elif it["group"] == "w":
             print("  W   %-10s %-12s L1 %s · H1 %s · L2 %s · gap %s%% · hold %s · RR %s · %s/%s/%s"
                   % (it["symbol"], it["name"], it["stop"], it["target"], it["points"][2]["p"],
                      it["ratios"].get("gap"), it["ratios"].get("hold"), it.get("rr"),
@@ -419,6 +660,7 @@ def main():
                      it["target"], it["stop"], it["rr"]))
     out = os.path.join(DATA_DIR, "patterns.json")
     print("저장: %s (%.1fKB)" % (out, os.path.getsize(out) / 1024))
+    print("퍼널: %s" % json.dumps(res.get("sr_funnel") or {}, ensure_ascii=False))
     return 0
 
 

@@ -1475,13 +1475,15 @@
     return html;
   }
 
-  /* ---------------------------------------------------------------- pattern (🦇 배트·가틀리 + W자 쌍바닥) */
+  /* ---------------------------------------------------------------- pattern (🟩 저항→지지 + 🦇 배트·가틀리 + W자 쌍바닥) */
   function patLabel(it) {
+    if (it.group === 'sr') return '🟩 저항→지지';
     if (it.group === 'w') return '🇼 W자 쌍바닥';
     const nm = it.kind === 'bat' ? '🦇 배트' : '📐 가틀리';
     return nm + (it.grade === 'exact' ? ' · 정확 일치' : ' · 유사 M자');
   }
   function patCls(it) {
+    if (it.group === 'sr') return 'sr';
     if (it.group === 'w') return 'w';
     if (it.grade !== 'exact') return 'sim';
     return it.kind === 'bat' ? 'exact' : 'gartley';
@@ -1558,15 +1560,108 @@
     return svg;
   }
 
+  /* 🟩 저항→지지 SVG — 종가선 + 20일선(분홍) + 초록 매수 구간(기다릴 자리) + 빨간 손절선 + 과거 저항 막힘 점 */
+  function patSrSvg(it) {
+    const W = 340, H = 176;
+    const padL = 8, padR = 42, padT = 17, padB = 18;
+    const pw = W - padL - padR, ph = H - padT - padB;
+    const all = it.series || [];
+    const c0 = it.chart0 || 0;
+    const s = all.slice(c0);
+    const n = s.length;
+    if (n < 2) return '';
+    /* 20일선 — 앞 19봉까지 함께 실린 series 로 계산 */
+    const ma = [];
+    for (let i = 0; i < n; i++) {
+      const e = c0 + i;
+      if (e >= 19) {
+        let sum = 0;
+        for (let k = e - 19; k <= e; k++) sum += all[k];
+        ma.push(sum / 20);
+      } else ma.push(null);
+    }
+    let mn = Infinity, mx = -Infinity;
+    s.forEach((v) => { if (v < mn) mn = v; if (v > mx) mx = v; });
+    ma.forEach((v) => { if (v != null) { if (v < mn) mn = v; if (v > mx) mx = v; } });
+    [it.zone_low, it.zone_high, it.entry, it.target, it.stop].forEach((v) => {
+      if (v == null) return;
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+    });
+    (it.peaks || []).forEach((p) => { if (p.p < mn) mn = p.p; if (p.p > mx) mx = p.p; });
+    const d0 = (mx - mn) || 1;
+    mn -= d0 * 0.06; mx += d0 * 0.06;
+    const xOf = (i) => padL + (i / (n - 1)) * pw;
+    const yOf = (p) => padT + (1 - (p - mn) / (mx - mn)) * ph;
+    const r1 = (v) => Math.round(v * 10) / 10;
+
+    let line = '';
+    s.forEach((v, i) => { line += (i ? 'L' : 'M') + r1(xOf(i)) + ' ' + r1(yOf(v)); });
+    const baseY = padT + ph;
+    const area = line + 'L' + r1(xOf(n - 1)) + ' ' + baseY + 'L' + r1(xOf(0)) + ' ' + baseY + 'Z';
+    let maLine = '';
+    ma.forEach((v, i) => { if (v == null) return; maLine += (maLine ? 'L' : 'M') + r1(xOf(i)) + ' ' + r1(yOf(v)); });
+
+    let svg = '<svg class="pat-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(it.symbol) + ' 저항→지지 차트">';
+    /* 초록 구간 = 기다릴 자리 */
+    const zy1 = yOf(it.zone_high), zy2 = yOf(it.zone_low);
+    const zyt = Math.min(zy1, zy2), zyb = Math.max(zy1, zy2);
+    svg += '<rect x="' + padL + '" y="' + r1(zyt) + '" width="' + r1(pw) + '" height="' + r1(Math.max(2, zyb - zyt)) + '" fill="#16a34a" opacity=".15"/>';
+    svg += '<line x1="' + padL + '" y1="' + r1(zy1) + '" x2="' + r1(padL + pw) + '" y2="' + r1(zy1) + '" stroke="#16a34a" stroke-opacity=".45" stroke-width=".8"/>';
+    svg += '<line x1="' + padL + '" y1="' + r1(zy2) + '" x2="' + r1(padL + pw) + '" y2="' + r1(zy2) + '" stroke="#16a34a" stroke-opacity=".45" stroke-width=".8"/>';
+    svg += '<path d="' + area + '" fill="currentColor" opacity=".06"/>';
+    /* 20일선 (분홍) */
+    if (maLine) svg += '<path d="' + maLine + '" fill="none" stroke="#d9469a" stroke-opacity=".7" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>';
+    /* 종가선 */
+    svg += '<path d="' + line + '" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>';
+
+    /* 수평선: 목표(녹색 점선) · 손절(빨간 선) */
+    const lv = [];
+    if (it.target != null) lv.push({ y: yOf(it.target), c: '#0f8a52', t: '목표', d: '5 3' });
+    if (it.stop != null) lv.push({ y: yOf(it.stop), c: '#e0342b', t: '손절', d: '' });
+    lv.forEach((l) => { l.ly = clamp(l.y + 3, 10, H - 4); });
+    const byY = lv.slice().sort((a, b) => a.ly - b.ly);
+    for (let i = 1; i < byY.length; i++) {
+      if (byY[i].ly - byY[i - 1].ly < 10.5) byY[i].ly = byY[i - 1].ly + 10.5;
+    }
+    const over = byY.length ? byY[byY.length - 1].ly - (H - 4) : 0;
+    if (over > 0) byY.forEach((l) => { l.ly -= over; });
+    lv.forEach((l) => {
+      svg += '<line x1="' + padL + '" y1="' + r1(l.y) + '" x2="' + r1(padL + pw) + '" y2="' + r1(l.y) + '" stroke="' + l.c + '" stroke-width="1.1"' +
+        (l.d ? ' stroke-dasharray="' + l.d + '"' : '') + '/>';
+      svg += '<text x="' + (padL + pw + 4) + '" y="' + r1(l.ly) + '" class="pat-lv" fill="' + l.c + '">' + l.t + '</text>';
+    });
+
+    /* 초록 구간 라벨 — 박스 오른쪽 바로 위 */
+    svg += '<text x="' + r1(padL + pw) + '" y="' + r1(clamp(zyt - 3, 10, H - 4)) + '" text-anchor="end" class="pat-pt" fill="#15803d">기다릴 자리</text>';
+
+    /* 과거 저항 막힘 점 */
+    (it.peaks || []).forEach((p, idx) => {
+      const x = xOf(p.i), y = yOf(p.p);
+      svg += '<circle cx="' + r1(x) + '" cy="' + r1(y) + '" r="3" fill="#b45309" stroke="#fff" stroke-width="1.3"/>';
+      if (idx === 0) svg += '<text x="' + r1(x) + '" y="' + r1(clamp(y - 7, 9, H - 2)) + '" text-anchor="middle" class="pat-pt" fill="#b45309">막힘</text>';
+    });
+    /* 돌파 지점 — 작은 초록 점 */
+    if (it.breakout && it.breakout.i != null && it.breakout.i >= 0 && it.breakout.i < n) {
+      const bx = xOf(it.breakout.i), by = yOf(it.breakout.c);
+      svg += '<circle cx="' + r1(bx) + '" cy="' + r1(by) + '" r="3" fill="#16a34a" stroke="#fff" stroke-width="1.3"/>';
+    }
+    svg += '</svg>';
+    return svg;
+  }
+
   function patCard(it) {
     const cur = it.currency === 'KRW' ? 'KRW' : 'USD';
     const isW = it.group === 'w';
+    const isSr = it.group === 'sr';
     const r = it.ratios || {};
-    const ratioTxt = isW
+    const ratioTxt = isSr
+      ? ('저항 ' + (r.touches || 0) + '번 막힘 · 구간 폭 ' + Number(r.width || 0).toFixed(1) + '% · 고점 대비 ' + (r.pullback > 0 ? '+' : '') + Number(r.pullback || 0).toFixed(1) + '%')
+      : isW
       ? ('저점 간격 ' + (r.gap > 0 ? '+' : '') + Number(r.gap).toFixed(1) + '% · 현재가 L2의 ' + Number(r.hold).toFixed(2) + '배')
       : ('AB ' + Number(r.ab).toFixed(2) + ' · BC ' + Number(r.bc).toFixed(2) + ' · AD ' + Number(r.ad).toFixed(2));
-    const stopName = isW ? ('손절 (' + (it.stop_k || 'L1') + ')') : '손절 (X)';
-    const tgtName = isW ? '목표 (H1)' : '목표 (A)';
+    const stopName = isSr ? '손절 (구간 아래)' : isW ? ('손절 (' + (it.stop_k || 'L1') + ')') : '손절 (X)';
+    const tgtName = isSr ? '목표 (전고점)' : isW ? '목표 (H1)' : '목표 (A)';
     const kw = cur === 'USD' ? krwApprox(it.price, cur) : '';
     const rsi = it.rsi14 == null ? '–' : Number(it.rsi14).toFixed(1);
     const wrsi = it.wrsi == null ? '–' : Number(it.wrsi).toFixed(1);
@@ -1588,7 +1683,7 @@
           (kw ? '<div class="p-krw">' + esc(kw) + '</div>' : '') +
         '</div>' +
       '</div>' +
-      '<div class="p-chart">' + patSvg(it) + '</div>' +
+      '<div class="p-chart">' + (isSr ? patSrSvg(it) : patSvg(it)) + '</div>' +
       '<div class="p-levels">' +
         '<div><span>진입 (현재가)</span><b' + sl(vE) + '>' + vE + '</b></div>' +
         '<div><span>' + tgtName + '</span><b' + sl(vT) + '>' + vT + '</b><i class="' + upCls + '">' + upTxt + '</i></div>' +
@@ -1607,14 +1702,16 @@
     const pat = state.patterns;
     const f = state.patFilter || 'all';
     const head = '<div class="pagehead"><button class="backbtn" data-go="' + href('us', 'home') + '">‹</button>' +
-      '<div><h2>🦇 패턴 스캐너</h2><div class="ph-sub">배트 · 가틀리 하모닉 + W자 쌍바닥 · 최근 180거래일 피벗(5.5%) 기준</div></div></div>';
+      '<div><h2>🦇 패턴 스캐너</h2><div class="ph-sub">🟩 저항→지지 눌림목 + 배트·가틀리 하모닉 + W자 쌍바닥 · 최근 180거래일 기준</div></div></div>';
     if (!pat) {
       return head + '<div class="empty">패턴 데이터를 불러오지 못했습니다.<br>잠시 후 다시 열어 주세요.</div>';
     }
     const items = pat.items || [];
     const c = pat.counts || {};
+    const fn = pat.sr_funnel || null;
     const cnt = {
       all: items.length,
+      sr: items.filter((x) => x.group === 'sr').length,
       harmonic: items.filter((x) => x.group === 'harmonic').length,
       w: items.filter((x) => x.group === 'w').length,
       kr: items.filter((x) => x.market === 'kr').length,
@@ -1622,6 +1719,16 @@
     };
 
     let html = head;
+    /* 🟩 저항→지지 요약 퍼널 — 93종목 중 오늘 볼 종목이 몇 개인지 한눈에 */
+    if (fn && fn.total) {
+      html += '<div class="srf">' +
+        '<div class="srf-h"><span class="srf-t">🟩 저항→지지</span><span class="srf-s">' + (fn.total || 0) + '종목 중</span></div>' +
+        '<div class="srf-row"><span>상승 추세 아님</span><b>' + (fn.not_uptrend || 0) + '개 제외</b></div>' +
+        '<div class="srf-row"><span>기다린 가격 안 옴</span><b>' + (fn.no_zone_or_not_at_zone || 0) + '개 제외</b></div>' +
+        '<div class="srf-row hit"><span>오늘 볼 건 딱</span><b>' + (fn.hits || 0) + '개</b></div>' +
+        '<div class="srf-f">초록 구간(기다릴 자리)까지 내려와 버티는 종목' + (fn.near_zone ? ' · 곧 구간에 닿을 대기 ' + fn.near_zone + '개' : '') + '</div>' +
+      '</div>';
+    }
     html += '<div class="pat-sum">' +
       '<div class="ps exact"><b>' + (c.harmonic_exact || 0) + '</b><span>정확 일치</span><i>배트 ' + (c.bat_exact || 0) + ' · 가틀리 ' + (c.gartley_exact || 0) + '</i></div>' +
       '<div class="ps sim"><b>' + (c.harmonic_similar || 0) + '</b><span>유사 M자</span><i>배트 ' + (c.bat_similar || 0) + ' · 가틀리 ' + (c.gartley_similar || 0) + '</i></div>' +
@@ -1631,11 +1738,12 @@
     html += '<div class="pat-note">💡 참고용 차트 패턴 — 실제 매수는 <b>4중 필터·뉴스</b>와 함께 확인하세요. ' +
       '전체 ' + (c.scanned || 0) + '종목 · ' + esc((pat.generated_at_kst || '').replace(' KST', '')) + ' 기준</div>';
 
-    const tabs = [['all', '전체'], ['harmonic', '🦇 배트·하모닉'], ['w', '🇼 W자 쌍바닥'], ['kr', '🇰🇷 국장'], ['us', '🇺🇸 미장']];
+    const tabs = [['all', '전체'], ['sr', '🟩 저항→지지'], ['harmonic', '🦇 배트·하모닉'], ['w', '🇼 W자 쌍바닥'], ['kr', '🇰🇷 국장'], ['us', '🇺🇸 미장']];
     html += '<div class="fx-tabs pat-tabs">' + tabs.map((t) =>
       '<button class="fx-tab' + (f === t[0] ? ' on' : '') + '" data-pf="' + t[0] + '">' + t[1] + ' <b>' + (cnt[t[0]] || 0) + '</b></button>').join('') + '</div>';
 
     const list = items.filter((it) => {
+      if (f === 'sr') return it.group === 'sr';
       if (f === 'harmonic') return it.group === 'harmonic';
       if (f === 'w') return it.group === 'w';
       if (f === 'kr') return it.market === 'kr';
@@ -1648,6 +1756,7 @@
       : '<div class="empty">조건에 맞는 패턴이 없습니다.<br>필터를 바꿔 보세요.</div>';
 
     html += '<details class="cheat pat-guide"><summary>📐 패턴 판정 기준 · 비율 읽는 법</summary><div class="cheat-b">' +
+      '<div class="cheat-row"><div class="cheat-t">🟩 저항→지지 눌림목</div><div class="cheat-c">① 20일선 우상향 + 현재가 ≥ 20일선×0.96 · ② 최근 180거래일(최근 3일 제외) 스윙 고점이 ±2.5% 안에 2번↑(5거래일↑ 간격) = 초록 구간 · ③ 종가 기준 구간 상단 +3%↑ 돌파 뒤 최고가(전고점) 기록, 현재가가 구간 부근(구간 아래 1.5%~위 4%)까지 내려와 버팀(최근 3거래일 종가가 손절선 아래 아님)</div><div class="cheat-s">초록 구간 = 기다릴 자리 · 빨간 선 = 구간 하단×0.975 (깨지면 손절) · 목표 = 돌파 후 전고점</div></div>' +
       '<div class="cheat-row"><div class="cheat-t">🦇 배트 (0.886)</div><div class="cheat-c">정확: AB 0.30~0.60 · BC 0.38~0.89 · AD 0.80~0.98<br>유사 M자: AB 0.25~0.85 · BC 0.30~1.05 · AD 0.60~1.15</div><div class="cheat-s">D(0.886)에서 반등 → 목표 A · 손절 X</div></div>' +
       '<div class="cheat-row"><div class="cheat-t">📐 가틀리 (0.786)</div><div class="cheat-c">정확: AB 0.55~0.72 · BC 0.38~0.89 · AD 0.70~0.86<br>유사: AB 0.50~0.78 · BC 0.30~1.05 · AD 0.65~0.92</div><div class="cheat-s">D(0.786)에서 반등 → 목표 A · 손절 X</div></div>' +
       '<div class="cheat-row"><div class="cheat-t">🇼 W자 쌍바닥</div><div class="cheat-c">L1 → H1 → L2 (L2는 L1 대비 ±4.5% 이내) · L1→H1·H1→L2 각 3거래일↑ · H1 반등 6%↑ · 현재가 L2의 0.97~1.05배(또는 넥라인까지 35% 이내) · 손익비 1.5↑</div><div class="cheat-s">목표 H1(넥라인) · 손절 L1(더 낮은 바닥이면 L2)</div></div>' +
