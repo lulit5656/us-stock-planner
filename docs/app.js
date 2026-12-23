@@ -1625,7 +1625,7 @@
     html += '<div class="pat-sum">' +
       '<div class="ps exact"><b>' + (c.harmonic_exact || 0) + '</b><span>정확 일치</span><i>배트 ' + (c.bat_exact || 0) + ' · 가틀리 ' + (c.gartley_exact || 0) + '</i></div>' +
       '<div class="ps sim"><b>' + (c.harmonic_similar || 0) + '</b><span>유사 M자</span><i>배트 ' + (c.bat_similar || 0) + ' · 가틀리 ' + (c.gartley_similar || 0) + '</i></div>' +
-      '<div class="ps w"><b>' + (c.w || 0) + '</b><span>W자 쌍바닥</span><i>저점 ±4.5% 이내</i></div>' +
+      '<div class="ps w"><b>' + (c.w || 0) + '</b><span>W자 쌍바닥</span><i>손익비 1.5↑ · 두 다리 3거래일↑</i></div>' +
     '</div>';
 
     html += '<div class="pat-note">💡 참고용 차트 패턴 — 실제 매수는 <b>4중 필터·뉴스</b>와 함께 확인하세요. ' +
@@ -1650,7 +1650,7 @@
     html += '<details class="cheat pat-guide"><summary>📐 패턴 판정 기준 · 비율 읽는 법</summary><div class="cheat-b">' +
       '<div class="cheat-row"><div class="cheat-t">🦇 배트 (0.886)</div><div class="cheat-c">정확: AB 0.30~0.60 · BC 0.38~0.89 · AD 0.80~0.98<br>유사 M자: AB 0.25~0.85 · BC 0.30~1.05 · AD 0.60~1.15</div><div class="cheat-s">D(0.886)에서 반등 → 목표 A · 손절 X</div></div>' +
       '<div class="cheat-row"><div class="cheat-t">📐 가틀리 (0.786)</div><div class="cheat-c">정확: AB 0.55~0.72 · BC 0.38~0.89 · AD 0.70~0.86<br>유사: AB 0.50~0.78 · BC 0.30~1.05 · AD 0.65~0.92</div><div class="cheat-s">D(0.786)에서 반등 → 목표 A · 손절 X</div></div>' +
-      '<div class="cheat-row"><div class="cheat-t">🇼 W자 쌍바닥</div><div class="cheat-c">L1 → H1 → L2 (L2는 L1 대비 ±4.5% 이내) · 현재가 L2의 0.97~1.07배에서 버팀</div><div class="cheat-s">목표 H1(넥라인) · 손절 L1(더 낮은 바닥이면 L2)</div></div>' +
+      '<div class="cheat-row"><div class="cheat-t">🇼 W자 쌍바닥</div><div class="cheat-c">L1 → H1 → L2 (L2는 L1 대비 ±4.5% 이내) · L1→H1·H1→L2 각 3거래일↑ · H1 반등 6%↑ · 현재가 L2의 0.97~1.05배(또는 넥라인까지 35% 이내) · 손익비 1.5↑</div><div class="cheat-s">목표 H1(넥라인) · 손절 L1(더 낮은 바닥이면 L2)</div></div>' +
       '<div class="cheat-row"><div class="cheat-t">비율 읽는 법</div><div class="cheat-c">AB = (A−B)/(A−X) ← B가 XA를 되돌린 비율 · BC = (C−B)/(A−B) · AD = (A−D)/(A−X) ← D가 XA를 되돌린 비율</div></div>' +
     '</div></details>';
     return html;

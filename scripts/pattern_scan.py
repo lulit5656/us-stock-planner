@@ -11,7 +11,9 @@
 - 🦇 배트 유사/M자   : AB 0.25~0.85, BC 0.30~1.05, AD 0.60~1.15
 - 📐 가틀리(0.786) 정확: AB 0.55~0.72, BC 0.382~0.886, AD 0.70~0.86
 - 📐 가틀리 유사      : AB 0.50~0.78, BC 0.30~1.05, AD 0.65~0.92
-- 🇼 W자 쌍바닥      : L1→H1→L2(L2 가 L1 대비 ±4.5% 이내), 현재가 L2의 0.97~1.07배
+- 🇼 W자 쌍바닥      : L1→H1→L2(L2 가 L1 대비 ±4.5% 이내), L1→H1·H1→L2 각 3거래일↑,
+                       H1 반등폭 6%↑, 현재가 L2의 0.97~1.05배(또는 L2→H1 진행률 35% 이내),
+                       손익비 (H1-현재가)/(현재가-min(L1,L2)) 1.5↑
 
 비율 정의(상승 패턴: X·B·D 저점, A·C 고점)
 - AB = (A - B) / (A - X)  ← B가 XA를 되돌린 비율
@@ -32,14 +34,17 @@ HIST_DIR = os.path.join(DATA_DIR, "hist")
 WINDOW = 180          # 최근 180거래일 일봉
 ZZ_PCT = 0.055        # 피벗 확정에 필요한 되돌림 폭 (5.5%)
 MIN_SPAN = 10         # X → D 최소 거래일 간격
-MIN_W_SPAN = 5        # L1 → L2 최소 거래일 간격
+MIN_W_SPAN = 6        # L1 → L2 최소 거래일 간격 (두 다리 각 3거래일↑)
+W_MIN_LEG = 3         # L1→H1 · H1→L2 각 최소 거래일 간격 (잔파동 제외)
 W_MAX_SPAN = 60       # L1 → L2 최대 거래일 간격 (약 3개월)
 D_RECENT_PIVOTS = 2   # D(L2)가 마지막 피벗에서 몇 번째 안이어야 하는지
 NEAR_D = (0.97, 1.08) # 현재가 / D 허용 범위
 BREAK_D = 0.97        # D 이후 저점이 D를 3% 넘게 깨면 무효
 W_GAP = 0.045         # L2 - L1 허용 오차 (±4.5%)
-W_HOLD = (0.97, 1.07) # 현재가 / L2 허용 범위
-W_MIN_BOUNCE = 0.05   # H1 이 저점보다 최소 5% 높아야 함
+W_HOLD = (0.97, 1.05) # 현재가 / L2 허용 범위 (아직 L2 부근)
+W_PROGRESS = 0.35     # (현재가 - L2) / (H1 - L2) 허용 상한 (넥라인까지 35% 이내)
+W_MIN_BOUNCE = 0.06   # H1 이 저점보다 최소 6% 높아야 함
+W_MIN_RR = 1.5        # 손익비 최소 1:1.5
 
 NOTE = "참고용 차트 패턴(실제 매수는 4중 필터·뉴스와 함께 확인)"
 
@@ -181,7 +186,7 @@ def find_double_bottom(piv, highs, lows, closes, n):
         if _min_after(lows, j) < L2 * BREAK_D:
             continue
         hi = px / L2
-        if not (W_HOLD[0] <= hi <= W_HOLD[1]):
+        if hi < W_HOLD[0]:                     # L2를 3% 넘게 깬 상태
             continue
         # 최근 L1부터 거슬러 올라가며 조건을 만족하는 첫 쌍을 찾는다
         for k2 in range(pos - 1, -1, -1):
@@ -201,6 +206,8 @@ def find_double_bottom(piv, highs, lows, closes, n):
                 continue
             h1_idx = i + 1 + max(range(len(seg_h)), key=lambda q: seg_h[q])
             H1 = highs[h1_idx]
+            if h1_idx - i < W_MIN_LEG or j - h1_idx < W_MIN_LEG:
+                continue                        # L1→H1 · H1→L2 각 3거래일 이상
             if H1 / max(L1, L2) - 1 < W_MIN_BOUNCE:
                 continue
             # 두 바닥 사이에 더 깊은 저점이 있으면 W가 아니다
@@ -209,6 +216,15 @@ def find_double_bottom(piv, highs, lows, closes, n):
                 continue
             if px >= H1:                        # 넥라인 넘어 이미 돌파된 경우는 제외
                 continue
+            prog = (px - L2) / (H1 - L2) if H1 > L2 else 1.0
+            if not (hi <= W_HOLD[1] or prog <= W_PROGRESS):
+                continue                        # 이미 L2에서 많이 뜬 경우 제외
+            stop = min(L1, L2)
+            if px <= stop:
+                continue
+            rr = (H1 - px) / (px - stop)        # 목표 H1까지 상승폭 ÷ 손절까지 하락폭
+            if rr < W_MIN_RR:
+                continue                        # 손익비 1:1.5 미만 제외
             out.append({
                 "group": "w", "kind": "double_bottom", "grade": "w",
                 "pts": [("L1", i, L1), ("H1", h1_idx, H1), ("L2", j, L2)],
@@ -216,9 +232,11 @@ def find_double_bottom(piv, highs, lows, closes, n):
                     "gap": round((L2 / L1 - 1) * 100, 1),      # L2 간격 %
                     "hold": round(hi, 3),                        # 현재가 / L2
                     "bounce": round((H1 / min(L1, L2) - 1) * 100, 1),  # H1 반등폭 %
+                    "progress": round(prog, 3),                  # L2→H1 진행률
+                    "rr": round(rr, 2),                          # 손익비
                 },
                 # 손절은 두 바닥 중 낮은 쪽 (L2가 L1보다 살짝 낮게 2차 바닥을 만든 경우)
-                "target": H1, "stop": min(L1, L2),
+                "target": H1, "stop": stop,
                 "stop_k": "L1" if L1 <= L2 else "L2",
             })
             break
@@ -390,9 +408,10 @@ def main():
     print(summary_line(res))
     for it in res["items"]:
         if it["group"] == "w":
-            print("  W   %-10s %-12s L1 %s · H1 %s · L2 %s · gap %s%% · hold %s"
+            print("  W   %-10s %-12s L1 %s · H1 %s · L2 %s · gap %s%% · hold %s · RR %s · %s/%s/%s"
                   % (it["symbol"], it["name"], it["stop"], it["target"], it["points"][2]["p"],
-                     it["ratios"].get("gap"), it["ratios"].get("hold")))
+                     it["ratios"].get("gap"), it["ratios"].get("hold"), it.get("rr"),
+                     it["points"][0]["t"], it["points"][1]["t"], it["points"][2]["t"]))
         else:
             r = it["ratios"]
             print("  %-7s %-8s %-10s %-12s AB %.2f · BC %.2f · AD %.2f · 목표 %s · 손절 %s · RR %s"
