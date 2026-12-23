@@ -1761,10 +1761,11 @@
       : '<div class="empty">조건에 맞는 패턴이 없습니다.<br>필터를 바꿔 보세요.</div>';
 
     html += '<details class="cheat pat-guide"><summary>📐 패턴 판정 기준 · 비율 읽는 법</summary><div class="cheat-b">' +
-      '<div class="cheat-row"><div class="cheat-t">🟩 저항→지지 눌림목</div><div class="cheat-c">① 20일선 우상향 + 현재가 ≥ 20일선×0.96 · ② 최근 180거래일(최근 3일 제외) 스윙 고점이 ±2.5% 안에 2번↑(5거래일↑ 간격) = 초록 구간 · ③ 종가 기준 구간 상단 +3%↑ 돌파 뒤 최고가(전고점) 기록, 현재가가 구간 부근(구간 아래 1.5%~위 4%)까지 내려와 버팀(최근 3거래일 종가가 손절선 아래 아님)</div><div class="cheat-s">초록 구간 = 기다릴 자리 · 빨간 선 = 구간 하단×0.975 (깨지면 손절) · 목표 = 돌파 후 전고점</div></div>' +
+      '<div class="cheat-row"><div class="cheat-t">🟩 저항→지지 눌림목</div><div class="cheat-c">① 20일선 우상향 + 현재가 ≥ 20일선×0.96 · ② 최근 180거래일(최근 3일 제외) 스윙 고점이 ±2.5% 안에 2번↑(5거래일↑ 간격) = 초록 구간 · ③ 종가 기준 구간 상단 +3%↑ 돌파 뒤 최고가(전고점) 기록, 현재가가 구간 부근(구간 아래 1.5%~위 4%)까지 내려와 버팀 — 돌파일 이후 오늘까지 모든 종가가 손절선 위(한 번도 종가 기준 이탈 없음)</div><div class="cheat-s">초록 구간 = 기다릴 자리 · 빨간 선 = 구간 하단×0.975 (깨지면 손절) · 목표 = 돌파 후 전고점</div></div>' +
       '<div class="cheat-row"><div class="cheat-t">🦇 배트 (0.886)</div><div class="cheat-c">정확: AB 0.30~0.60 · BC 0.38~0.89 · AD 0.80~0.98<br>유사 M자: AB 0.25~0.85 · BC 0.30~1.05 · AD 0.60~1.15</div><div class="cheat-s">D(0.886)에서 반등 → 목표 A · 손절 X</div></div>' +
       '<div class="cheat-row"><div class="cheat-t">📐 가틀리 (0.786)</div><div class="cheat-c">정확: AB 0.55~0.72 · BC 0.38~0.89 · AD 0.70~0.86<br>유사: AB 0.50~0.78 · BC 0.30~1.05 · AD 0.65~0.92</div><div class="cheat-s">D(0.786)에서 반등 → 목표 A · 손절 X</div></div>' +
       '<div class="cheat-row"><div class="cheat-t">🇼 W자 쌍바닥</div><div class="cheat-c">L1 → H1 → L2 (L2는 L1 대비 ±4.5% 이내) · L1→H1·H1→L2 각 3거래일↑ · H1 반등 6%↑ · 현재가 L2의 0.97~1.05배(또는 넥라인까지 35% 이내) · 손익비 1.5↑</div><div class="cheat-s">목표 H1(넥라인) · 손절 L1(더 낮은 바닥이면 L2)</div></div>' +
+      '<div class="cheat-row"><div class="cheat-t">🚫 이미 지나간 패턴 제외</div><div class="cheat-c">하모닉·W 공통 — D(또는 L2) 이후 ① 종가가 손절선(X·낮은 바닥) 아래로 마감한 적 있으면 제외 · ② 목표가(A·H1)에 닿았거나 목표까지 80%↑ 올라간 적 있으면 제외</div></div>' +
       '<div class="cheat-row"><div class="cheat-t">비율 읽는 법</div><div class="cheat-c">AB = (A−B)/(A−X) ← B가 XA를 되돌린 비율 · BC = (C−B)/(A−B) · AD = (A−D)/(A−X) ← D가 XA를 되돌린 비율</div></div>' +
     '</div></details>';
     return html;

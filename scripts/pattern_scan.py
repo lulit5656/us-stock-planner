@@ -14,13 +14,18 @@
 - 🇼 W자 쌍바닥      : L1→H1→L2(L2 가 L1 대비 ±4.5% 이내), L1→H1·H1→L2 각 3거래일↑,
                        H1 반등폭 6%↑, 현재가 L2의 0.97~1.05배(또는 L2→H1 진행률 35% 이내),
                        손익비 (H1-현재가)/(현재가-min(L1,L2)) 1.5↑
+                       · 이미 지나간 것 제외: L2 이후 종가가 손절선 이탈 / H1 도달·근접(진행률 80%↑)
+- 🦇 배트 / 📐 가틀리 하모닉도 같은 '이미 지나간 것' 검사:
+                       · D 이후 종가 기준 손절선(X) 이탈 → 제외
+                       · D 이후 목표가(A) 도달 또는 목표까지 진행률 80%↑ → 제외
 - 🟩 저항→지지 눌림목
     ① 상승 추세: MA20 우상향(오늘 MA20 > 5거래일 전 또는 10거래일 전) · 현재가 ≥ MA20×0.96
     ② 저항 구간: 최근 180거래일(최근 3거래일 제외) 스윙 고점 중 서로 ±2.5% 이내이면서
                 최소 5거래일 떨어진 고점이 2번 이상인 가격대 (초록 박스)
     ③ 돌파 후 눌림: 그 상단을 종가 기준 +3%↑ 돌파한 뒤 최고가(전고점)를 만들고,
                    현재가가 zone_low×0.985 ≤ 현재가 ≤ zone_high×1.04 로 되돌아와 버팀
-                   (최근 3거래일 종가가 손절선 아래로 마감하지 않음)
+                   (돌파일 이후 오늘까지 모든 거래일 종가가 손절선 이상 — 한 번도
+                    종가 기준 손절선 아래로 마감한 적이 없음)
     ④ 빨간 손절선: zone_low × 0.975
     ⑤ 목표가: 돌파 이후 기록한 최고가(전고점) · 손익비 RR 함께 계산
   93종목 전체를 이 필터로 훑은 요약 퍼널(`sr_funnel`)을 patterns.json 에 함께 저장한다.
@@ -71,7 +76,16 @@ SR_ZONE_HI = 1.04          # 현재가 상한 = zone_high × 1.04
 SR_NEAR_HI = 1.10          # 대기(곧 구간에 닿을 위) 상한 = zone_high × 1.10
 SR_MA20_TOL = 0.96         # 현재가 ≥ MA20 × 0.96
 
+# '이미 지나간 패턴' 제외 — D·L2 이후 목표가까지 80% 이상 올라가 봤으면 지나간 것으로 본다
+PAST_TARGET_PROG = 0.80    # (최고가 - D or L2) / (목표 - D or L2) ≥ 0.80 → 제외
+
 NOTE = "참고용 차트 패턴(실제 매수는 4중 필터·뉴스와 함께 확인)"
+
+
+def _bump(stats, key):
+    """'이미 지나간 패턴' 제외 사유 카운트 (stats 가 없으면 무시)."""
+    if stats is not None:
+        stats[key] = stats.get(key, 0) + 1
 
 
 # ───────────────────────────────────────────────────────────── 피벗
@@ -122,6 +136,12 @@ def _min_after(arr, idx):
     return min(tail) if tail else float("inf")
 
 
+def _max_after(arr, idx):
+    """idx 이후 구간의 최댓값 (비어 있으면 -inf)."""
+    tail = arr[idx + 1:]
+    return max(tail) if tail else float("-inf")
+
+
 def _ratio_ok(ab, bc, ad, lo_ab, hi_ab, lo_bc, hi_bc, lo_ad, hi_ad):
     return (lo_ab <= ab <= hi_ab) and (lo_bc <= bc <= hi_bc) and (lo_ad <= ad <= hi_ad)
 
@@ -148,7 +168,7 @@ def classify_harmonic(ab, bc, ad):
     return None
 
 
-def find_harmonics(piv, highs, lows, closes, n):
+def find_harmonics(piv, highs, lows, closes, n, stats=None):
     """상승(불리시) 5점 하모닉 후보를 찾는다. 반환: list of dict."""
     out = []
     px = closes[-1]
@@ -187,6 +207,15 @@ def find_harmonics(piv, highs, lows, closes, n):
             continue
         if px >= C:                             # C를 넘어 이미 패턴 무효
             continue
+        # 이미 지나간 패턴 제외 ① D 이후 종가가 손절선(X) 아래로 마감한 적이 있으면 무효
+        if _min_after(closes, di) < X:
+            _bump(stats, "harmonic_stop_closed")
+            continue
+        # 이미 지나간 패턴 제외 ② D 이후 목표가(A)를 찍었거나 목표까지 80%↑ 올라갔으면 제외
+        after_hi = _max_after(highs, di)
+        if after_hi >= A or (A > D and (after_hi - D) / (A - D) >= PAST_TARGET_PROG):
+            _bump(stats, "harmonic_target_passed")
+            continue
         out.append({
             "group": "harmonic", "kind": kind, "grade": grade,
             "pts": [("X", xi, X), ("A", ai, A), ("B", bi, B), ("C", ci, C), ("D", di, D)],
@@ -197,7 +226,7 @@ def find_harmonics(piv, highs, lows, closes, n):
 
 
 # ───────────────────────────────────────────────────────────── W자 쌍바닥
-def find_double_bottom(piv, highs, lows, closes, n):
+def find_double_bottom(piv, highs, lows, closes, n, stats=None):
     out = []
     px = closes[-1]
     last = len(piv) - 1
@@ -250,6 +279,15 @@ def find_double_bottom(piv, highs, lows, closes, n):
             rr = (H1 - px) / (px - stop)        # 목표 H1까지 상승폭 ÷ 손절까지 하락폭
             if rr < W_MIN_RR:
                 continue                        # 손익비 1:1.5 미만 제외
+            # 이미 지나간 W 제외 ① L2 이후 종가가 손절선(두 바닥 중 낮은 쪽) 아래로 마감한 적 있으면 무효
+            if _min_after(closes, j) < stop:
+                _bump(stats, "w_stop_closed")
+                continue
+            # 이미 지나간 W 제외 ② L2 이후 목표(H1)를 찍었거나 넥라인까지 80%↑ 올라갔으면 제외
+            after_hi = _max_after(highs, j)
+            if after_hi >= H1 or (H1 > L2 and (after_hi - L2) / (H1 - L2) >= PAST_TARGET_PROG):
+                _bump(stats, "w_target_passed")
+                continue
             out.append({
                 "group": "w", "kind": "double_bottom", "grade": "w",
                 "pts": [("L1", i, L1), ("H1", h1_idx, H1), ("L2", j, L2)],
@@ -433,9 +471,10 @@ def scan_sr_symbol(sym, meta, hist):
         tgt = hi[tgt_i]
         if tgt < zh * (1 + SR_RALLY_MIN):
             continue
-        # ④ 빨간 손절선 — 최근 3거래일 종가가 이 선 아래로 마감하지 않아야
+        # ④ 빨간 손절선 — 돌파일 이후 오늘까지 모든 거래일 종가가 이 선 위
+        #    (한 번이라도 종가 기준으로 손절선을 깬 종목은 제외)
         stop = zl * SR_STOP_PCT
-        if min(c[-3:]) < stop:
+        if min(c[b:]) < stop:
             continue
         if zl * SR_ZONE_LO <= px <= zh * SR_ZONE_HI:
             cand = {"z": z, "b": b, "tgt": tgt, "tgt_i": tgt_i, "stop": stop}
@@ -465,7 +504,7 @@ def _grade_rank(it):
     return 0 if it["grade"] == "exact" else 1
 
 
-def scan_symbol(sym, meta, hist, n=WINDOW):
+def scan_symbol(sym, meta, hist, n=WINDOW, stats=None):
     """hist(dict) → 패턴 item 목록 (심볼당 하모닉 1 · W 1)."""
     d = hist.get("daily") or {}
     t, o, hi, lo, c, v = d.get("t") or [], d.get("o") or [], d.get("h") or [], d.get("l") or [], d.get("c") or [], d.get("v") or []
@@ -476,7 +515,8 @@ def scan_symbol(sym, meta, hist, n=WINDOW):
     piv = zigzag(hi, lo, ZZ_PCT)
     if len(piv) < 5:
         return []
-    cands = find_harmonics(piv, hi, lo, c, n) + find_double_bottom(piv, hi, lo, c, n)
+    cands = (find_harmonics(piv, hi, lo, c, n, stats)
+             + find_double_bottom(piv, hi, lo, c, n, stats))
 
     # 심볼당: 하모닉 1개(정확 우선 → 이상 비율 가까운 순 → 최근 D), W 1개(최근 L2 우선)
     best_h = None
@@ -554,13 +594,14 @@ def build_patterns(stocks, hist_dir=HIST_DIR, now=None):
                  "hits": 0, "near_zone": 0}
     scanned = 0
     errors = []
+    past = {}
     for mk in ("us", "kr"):
         for sym, st in ((stocks.get("markets") or {}).get(mk) or {}).get("stocks", {}).items():
             try:
                 with open(os.path.join(hist_dir, f"{sym}.json"), encoding="utf-8") as f:
                     hist = json.load(f)
                 scanned += 1
-                items += scan_symbol(sym, st, hist)
+                items += scan_symbol(sym, st, hist, stats=past)
                 # 🟩 저항→지지 눌림목 — 93종목 전체를 훑어 요약 퍼널을 만든다
                 status, sr_it = scan_sr_symbol(sym, st, hist)
                 sr_funnel["total"] += 1
@@ -613,6 +654,10 @@ def build_patterns(stocks, hist_dir=HIST_DIR, now=None):
         },
         "counts": counts,
         "sr_funnel": sr_funnel,
+        "past_filter": {
+            "rule": "D·L2 이후 종가 손절선 이탈 / 목표가 도달 또는 목표까지 %d%%↑ 진행 → 제외" % round(PAST_TARGET_PROG * 100),
+            "excluded": past,
+        },
         "items": items,
     }
 
