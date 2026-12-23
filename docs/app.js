@@ -1572,6 +1572,10 @@
     const wrsi = it.wrsi == null ? '–' : Number(it.wrsi).toFixed(1);
     const upCls = it.up_pct > 0 ? 'up' : 'flat';
     const dnCls = it.dn_pct < 0 ? 'down' : 'flat';
+    const vE = money(it.entry, cur), vT = money(it.target, cur), vS = money(it.stop, cur);
+    const sl = (v) => (v.length > 8 ? ' class="sl"' : '');
+    const upTxt = it.up_pct == null ? '' : (it.up_pct > 0 ? '+' : '') + Number(it.up_pct).toFixed(1) + '%';
+    const dnTxt = it.dn_pct == null ? '' : Number(it.dn_pct).toFixed(1) + '%';
     return '<article class="pcard" data-go="' + href(it.market, 'stock', it.symbol) + '">' +
       '<div class="p-head">' +
         '<div class="p-l">' +
@@ -1586,9 +1590,9 @@
       '</div>' +
       '<div class="p-chart">' + patSvg(it) + '</div>' +
       '<div class="p-levels">' +
-        '<div><span>진입 (현재가)</span><b>' + money(it.entry, cur) + '</b></div>' +
-        '<div><span>' + tgtName + '</span><b>' + money(it.target, cur) + '</b><i class="' + upCls + '">' + (it.up_pct == null ? '' : (it.up_pct > 0 ? '+' : '') + it.up_pct + '%') + '</i></div>' +
-        '<div><span>' + stopName + '</span><b>' + money(it.stop, cur) + '</b><i class="' + dnCls + '">' + (it.dn_pct == null ? '' : it.dn_pct + '%') + '</i></div>' +
+        '<div><span>진입 (현재가)</span><b' + sl(vE) + '>' + vE + '</b></div>' +
+        '<div><span>' + tgtName + '</span><b' + sl(vT) + '>' + vT + '</b><i class="' + upCls + '">' + upTxt + '</i></div>' +
+        '<div><span>' + stopName + '</span><b' + sl(vS) + '>' + vS + '</b><i class="' + dnCls + '">' + dnTxt + '</i></div>' +
       '</div>' +
       '<div class="p-meta">' +
         '<span class="pm">' + esc(ratioTxt) + '</span>' +

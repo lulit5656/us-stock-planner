@@ -484,4 +484,4 @@ h1,h2,h3,h4,p{margin:0}
 .p-meta .pm{white-space:nowrap}
 .p-meta .rr b{color:#111827;font-weight:800}
 .p-meta .go{margin-left:auto;font-weight:700;color:#4b5563}
-@media (min-width:560px){ .pat-list{display:grid;grid-template-columns:1fr 1fr;gap:10px} }
+.p-levels b.sl{font-size:11.5px;letter-spacing:-.5px}
