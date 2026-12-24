@@ -1230,7 +1230,7 @@
     const f = (mode === 'f1' ? s.f1 : (mode === 'f2' ? s.f2 : s.f3)) || {};
     const distTxt = s.ma200_dist_pct == null ? '–' :
       (s.ma200_dist_pct > 0 ? '+' : '') + s.ma200_dist_pct + '%';
-    const volTxt = '거래량 ' + (s.vol_max3 == null ? '–' : s.vol_max3 + '배');
+    const volTxt = '거래량 ' + (s.vol_max3 != null ? s.vol_max3 + '배' : (s.vol_ratio != null ? s.vol_ratio + '배' : '–'));
     const chips = [];
     if (mode === 'f1') {
       chips.push(fxPill(!!f.above, '200일선 ' + distTxt));
@@ -1244,10 +1244,11 @@
       chips.push(fxPill(s.rsi14 != null && s.rsi14 <= 38, 'RSI ' + (s.rsi14 == null ? '–' : s.rsi14)));
       chips.push(fxPill(bbOk, '볼린저 %B ' + (s.bb_pct_b == null ? '–' : s.bb_pct_b)));
       chips.push(fxPill(!!f.vol_ok, volTxt + (f.vol_ok ? ' (' + volDayTxt(s) + ')' : '')));
+      chips.push(fxPill(s.candle === '양봉', s.candle || '–'));
     } else {
       const wr = f.weekly_rsi14 != null ? f.weekly_rsi14 : s.weekly_rsi14;
-      const vok = (s.vol_ratio != null && s.vol_ratio >= 0.8) || (s.vol_max3 != null && s.vol_max3 >= 0.8);
-      chips.push(fxPill(wr != null && wr <= 50, '주봉 RSI ' + (wr == null ? '–' : wr)));
+      const vok = (s.vol_ratio != null && s.vol_ratio >= 2.0) || (s.vol_max3 != null && s.vol_max3 >= 2.0);
+      chips.push(fxPill(wr != null && wr <= 40, '주봉 RSI ' + (wr == null ? '–' : wr)));
       chips.push(fxPill(s.rsi14 != null && s.rsi14 <= 40, '일봉 RSI ' + (s.rsi14 == null ? '–' : s.rsi14)));
       chips.push(fxPill(!!f.top2, f.top2_short || 'Top2'));
       chips.push(fxPill(vok, volTxt));
@@ -1307,10 +1308,10 @@
        '① 200일선 위 유지 ② 3일 내 거래량 2배↑ ③ 양봉 지지',
        '매도: +4.5% 절반 → +9%, 손절 -3.5%'],
       ['🎯 공식 2 · 200일선 아래 바닥 반등',
-       '① 200일선 아래 ② 일봉 RSI 38 이하 ③ 볼린저 하단 ④ 3일 내 거래량 2배↑',
+       '① 200일선 아래 ② 일봉 RSI 38 이하 ③ 볼린저 하단 ④ 3일 내 거래량 2배↑ ⑤ 당일 양봉 마감',
        '매도: 200일선 근처'],
       ['📉 공식 3 · 주봉+일봉 겹침 반등',
-       '① 주봉 RSI 50 이하 ② 일봉 RSI 40 이하 ③ 대장주·Top2 ④ 거래량 0.8배↑(꾸준함) ⑤ 양봉 마감',
+       '① 주봉 RSI 40 이하 ② 일봉 RSI 40 이하 ③ 대장주·Top2 ④ 거래량 2배↑(최근 3거래일) ⑤ 양봉 마감',
        '매도: 200일선 아래면 +5~8% 익절, 손절 -3~4%'],
     ];
     return '<details class="cheat" open><summary>📌 3대 공식 한눈에 — 조건·매도 기준</summary><div class="cheat-b">' +
@@ -1334,14 +1335,15 @@
         '<div class="kv"><span class="k">② RSI</span><span class="v">RSI(14) 38 이하</span></div>' +
         '<div class="kv"><span class="k">③ 볼린저</span><span class="v">하단 근접 (%B 20 이하 또는 하단 +3% 이내)</span></div>' +
         '<div class="kv"><span class="k">④ 거래량</span><span class="v">오늘 또는 최근 3거래일 2배↑ 주황 막대</span></div>' +
-        '<div class="hint" style="margin-top:8px">네 개가 같은 날 겹치면 <b>딱 맞음</b>, 하나만 빠지면 <b>거래량·RSI·볼린저 대기</b>로 구분했습니다. ' +
-        '매도 목표는 각 종목의 <b>200일선 가격</b>입니다.</div></div>';
+        '<div class="kv"><span class="k">⑤ 확인</span><span class="v">오늘 양봉 마감</span></div>' +
+        '<div class="hint" style="margin-top:8px">다섯 개가 같은 날 겹치면 <b>딱 맞음</b>, 하나만 빠지면 <b>거래량·RSI·볼린저·양봉 대기</b>로 구분했습니다. ' +
+        '매도 목표는 각 종목의 <b>200일선 가격</b>입니다. 2026-12-24 백테스트(93종목) 결과로 <b>당일 양봉</b> 조건을 더했습니다.</div></div>';
     }
     return '<div class="card fxc"><h3>📉 공식 ③ 주봉+일봉 과매도 반등형</h3>' +
-      '<div class="kv"><span class="k">① 주봉 RSI</span><span class="v">주봉 RSI(14) 50 이하</span></div>' +
+      '<div class="kv"><span class="k">① 주봉 RSI</span><span class="v">주봉 RSI(14) 40 이하</span></div>' +
       '<div class="kv"><span class="k">② 일봉 RSI</span><span class="v">일봉 RSI(14) 40 이하</span></div>' +
       '<div class="kv"><span class="k">③ 대장주·Top2</span><span class="v">테마 대장주 또는 테마 내 시가총액 상위 2위 이내</span></div>' +
-      '<div class="kv"><span class="k">④ 거래량</span><span class="v">오늘 또는 최근 3거래일 0.8배 이상(꾸준함)</span></div>' +
+      '<div class="kv"><span class="k">④ 거래량</span><span class="v">오늘 또는 최근 3거래일 최대 2배 이상</span></div>' +
       '<div class="kv"><span class="k">⑤ 확인</span><span class="v">오늘 양봉 마감</span></div>' +
       '<div class="hint" style="margin-top:8px">다섯 개가 같은 날 겹치면 <b>딱 맞음</b>, 하나만 빠지면 <b>대기</b>, 주봉·일봉 RSI가 겹치고 셋이면 <b>근접</b>입니다. ' +
       '주봉·일봉이 함께 과매도라도 200일선 아래 종목이 많으니 욕심내지 말고 <b>짧게 익절(+5~8%)·손절(-3.5%)</b>로 끊는 자리입니다.</div></div>';
@@ -1404,16 +1406,16 @@
         '최근 3거래일 안에 200일선을 음봉으로 깬 종목이 없습니다.', 0);
     } else if (tab === 'f2') {
       html += fxGuide('f2');
-      html += fxSection('🎯 딱 맞음 · 4개 동시', 'RSI·볼린저 하단·거래량 2배↑', b.f2hit, 'f2',
-        '지금은 네 조건이 같은 날 겹친 종목이 없습니다.', 0);
-      html += fxSection('⏳ 거래량 · RSI · 볼린저 대기', '하나만 빠진 근접 후보', b.f2wait, 'f2',
+      html += fxSection('🎯 딱 맞음 · 5개 동시', 'RSI·볼린저 하단·거래량 2배↑·양봉', b.f2hit, 'f2',
+        '지금은 다섯 조건이 같은 날 겹친 종목이 없습니다.', 0);
+      html += fxSection('⏳ 거래량 · RSI · 볼린저 · 양봉 대기', '하나만 빠진 근접 후보', b.f2wait, 'f2',
         '근접 후보가 없습니다.', 0);
       if (b.f2near.length) {
-        html += fxSection('↔️ 근접 2/4', '조건 두 개만 맞은 종목', b.f2near, 'f2', '', 30);
+        html += fxSection('↔️ 근접 3/5', '조건 셋만 맞은 종목', b.f2near, 'f2', '', 30);
       }
     } else if (tab === 'f3') {
       html += fxGuide('f3');
-      html += fxSection('📉 딱 맞음 · 5개 동시', '주봉≤50 · 일봉≤40 · 대장·Top2 · 거래량 0.8배↑(꾸준함) · 양봉', b.f3hit, 'f3',
+      html += fxSection('📉 딱 맞음 · 5개 동시', '주봉≤40 · 일봉≤40 · 대장·Top2 · 거래량 2배↑(3일) · 양봉', b.f3hit, 'f3',
         '지금은 다섯 조건이 같은 날 겹친 종목이 없습니다.', 0);
       html += fxSection('⏳ 대기 · 4/5', '하나만 빠진 근접 후보', b.f3wait, 'f3',
         '대기 중인 종목이 없습니다.', 0);
@@ -1439,8 +1441,8 @@
 
       const top = 8;
       html += fxSection('🎯 바닥 반등 단타 · 딱 맞음', '200일선 아래 반등 자리', b.f2hit, 'f2',
-        '네 조건이 겹친 종목은 없습니다.', 0);
-      html += fxSection('⏳ 바닥 반등 · 대기', '거래량만 기다리는 종목', b.f2wait, 'f2',
+        '다섯 조건이 겹친 종목은 없습니다.', 0);
+      html += fxSection('⏳ 바닥 반등 · 대기', '하나만 빠진 근접 후보', b.f2wait, 'f2',
         '없습니다.', top);
       html += fxSection('📈 200일선 돌파·지지 · 딱 맞음', '거래량 + 양봉 지지', b.f1hit, 'f1',
         '없습니다.', 0);
@@ -1448,7 +1450,7 @@
         '없습니다.', top);
       html += fxSection('🚫 200일선 이탈 · 관망', '음봉으로 깨고 내려온 종목', b.f1out, 'f1',
         '없습니다.', top);
-      html += fxSection('📉 주봉+일봉 과매도 · 딱 맞음', '주봉 RSI≤50 · 일봉 RSI≤40 · 대장·Top2 · 거래량 0.8배↑(꾸준함) · 양봉', b.f3hit, 'f3',
+      html += fxSection('📉 주봉+일봉 과매도 · 딱 맞음', '주봉 RSI≤40 · 일봉 RSI≤40 · 대장·Top2 · 거래량 2배↑(3일) · 양봉', b.f3hit, 'f3',
         '다섯 조건이 겹친 종목은 없습니다.', 0);
       html += fxSection('⏳ 주봉+일봉 과매도 · 대기', '하나만 빠진 근접 후보', b.f3wait, 'f3',
         '없습니다.', top);
@@ -2135,8 +2137,8 @@
       '<div class="kv"><span class="k">볼린저밴드</span><span class="v">20일 단순평균 ±2표준편차(모집단)</span></div>' +
       '<div class="kv"><span class="k">거래량 배수</span><span class="v">오늘 거래량 ÷ 직전 20일 평균 · 2배 이상 = 급증</span></div>' +
       '<div class="kv"><span class="k">공식 ①</span><span class="v">200일선 위 + 3일 내 거래량 2배↑ + 양봉 지지</span></div>' +
-      '<div class="kv"><span class="k">공식 ②</span><span class="v">200일선 아래 + RSI≤38 + 볼린저 하단 + 거래량 2배↑</span></div>' +
-      '<div class="kv"><span class="k">공식 ③</span><span class="v">주봉 RSI≤50 + 일봉 RSI≤40 + 테마 대장·시총 Top2 + 거래량 0.8배↑(꾸준함) + 양봉</span></div>' +
+      '<div class="kv"><span class="k">공식 ②</span><span class="v">200일선 아래 + RSI≤38 + 볼린저 하단 + 거래량 2배↑ + 당일 양봉</span></div>' +
+      '<div class="kv"><span class="k">공식 ③</span><span class="v">주봉 RSI≤40 + 일봉 RSI≤40 + 테마 대장·시총 Top2 + 거래량 2배↑(3일) + 양봉</span></div>' +
       '<div class="kv"><span class="k">200일선 이탈</span><span class="v">음봉으로 200일선을 깨고 내려온 종목 = 관망</span></div>' +
       '<div class="kv"><span class="k">CMF(20일)</span><span class="v">자금흐름 합 ÷ 거래량 합 · -1~+1</span></div>' +
       '<div class="kv"><span class="k">목표가</span><span class="v">야후 집계 애널리스트 평균 (없으면 표기 안 함)</span></div>' +

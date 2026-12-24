@@ -468,7 +468,8 @@ def formula_judge(d):
     ① 추세 타기 — 200일선 위 + 최근 3거래일 거래량 2배↑(주황 막대) + 200일선 지지·안착.
        200일선을 음봉으로 깨고 내려온 종목은 제외하고 "200일선 이탈 · 관망"으로 구분.
     ② 바닥 반등 단타 — 200일선 아래 + RSI(14) <= 38 + 볼린저 하단 근접/%B <= 20
-       + 거래량 급증(2배↑, 근접 1.8배). 완전 일치("딱 맞음")와 대기 상태를 나누고
+       + 거래량 급증(2배↑, 근접 1.8배) + 당일 양봉 마감 (2026-12-24 백테스트 결과로 양봉 추가,
+       4조건 → 5조건). 완전 일치("딱 맞음")와 대기 상태를 나누고
        매도 기준은 각 종목의 200일선 가격.
     """
     price, ma200, rsi = d["price"], d["ma200"], d["rsi14"]
@@ -535,35 +536,42 @@ def formula_judge(d):
                       "최근 3거래일 안에 200일선을 음봉으로 이탈")))},
     ]
 
-    # ---------------- 공식 ② 바닥 반등 단타
+    # ---------------- 공식 ② 바닥 반등 단타 (5조건: 200일선 아래 · RSI 38 이하 · 볼린저 하단 · 거래량 2배↑ · 당일 양봉)
     rsi_ok = bool(rsi is not None and rsi <= 38)
     bb_ok = bool((pctb is not None and pctb <= 20) or (bb_lo and price <= bb_lo * 1.03))
     hit2 = vol1
     vol2_ok = bool(vol1 or vol_near)
-    cnt = sum([below, rsi_ok, bb_ok, hit2])
+    candle_ok = bool(bong)
+    cnt = sum([below, rsi_ok, bb_ok, hit2, candle_ok])
     bb_detail = (f"%B {pctb} · 하단 {bb_lo:,.2f}" if pctb is not None and bb_lo else "볼린저 데이터 부족")
     rsi_detail = (f"RSI {rsi} — 38 이하" if rsi_ok else f"RSI {rsi if rsi is not None else '–'} — 38 초과") \
         if rsi is not None else "RSI 계산 불가"
-    if below and rsi_ok and bb_ok and hit2:
-        f2_key, f2_state = "hit", "딱 맞음 · 4개 동시"
-        f2_note = "200일선 아래 · RSI 38 이하 · 볼린저 하단 · 거래량 2배↑ — 4개가 같은 날 겹쳤습니다. 반등 시 200일선을 매도 목표로 보세요."
-    elif below and rsi_ok and bb_ok:
-        f2_key, f2_state = "wait", "거래량 대기"
-        f2_note = (f"싸진 자리(RSI {rsi} · 볼린저 하단)는 맞는데 거래량이 {vol_max3 if vol_max3 is not None else '–'}배 — "
-                   "2배↑ 주황 막대가 터지는 날이 진입 자리입니다.")
-    elif below and bb_ok and hit2 and not rsi_ok:
-        f2_key, f2_state = "wait", "RSI 대기"
-        f2_note = f"볼린저 하단 + 거래량은 왔지만 RSI {rsi} — 38 이하로 식으면 다시 보세요."
-    elif below and rsi_ok and hit2 and not bb_ok:
-        f2_key, f2_state = "wait", "볼린저 대기"
-        f2_note = "RSI·거래량은 왔지만 볼린저 하단까지 밀리지 않았습니다 — 조금 더 눌림을 기다리세요."
-    elif below and cnt >= 2:
-        f2_key, f2_state = "near", f"근접 {cnt}/4"
-        f2_note = "조건 일부만 맞았습니다 — 4개가 겹치는 날 다시 확인하세요."
+    if below and cnt == 5:
+        f2_key, f2_state = "hit", "딱 맞음 · 5개 동시"
+        f2_note = ("200일선 아래 · RSI 38 이하 · 볼린저 하단 · 거래량 2배↑ · 당일 양봉 — 5개가 같은 날 겹쳤습니다. "
+                   "반등 시 200일선을 매도 목표로 보세요.")
+    elif below and cnt == 4:
+        if not candle_ok:
+            f2_key, f2_state = "wait", "양봉 대기"
+            f2_note = (f"200일선 아래 · RSI {rsi} · 볼린저 하단 · 거래량 2배↑까지는 맞는데 오늘 {d.get('candle') or '–'} — "
+                       "양봉으로 돌아서는 날이 진입 자리입니다.")
+        elif not hit2:
+            f2_key, f2_state = "wait", "거래량 대기"
+            f2_note = (f"싸진 자리(RSI {rsi} · 볼린저 하단)와 오늘 양봉은 맞는데 거래량이 {vol_max3 if vol_max3 is not None else '–'}배 — "
+                       "2배↑ 주황 막대가 터지는 날이 진입 자리입니다.")
+        elif not rsi_ok:
+            f2_key, f2_state = "wait", "RSI 대기"
+            f2_note = f"볼린저 하단 + 거래량 2배↑ + 양봉은 왔지만 RSI {rsi} — 38 이하로 식으면 다시 보세요."
+        else:
+            f2_key, f2_state = "wait", "볼린저 대기"
+            f2_note = "RSI·거래량 2배↑·양봉은 왔지만 볼린저 하단까지 밀리지 않았습니다 — 조금 더 눌림을 기다리세요."
+    elif below and cnt == 3:
+        f2_key, f2_state = "near", "근접 3/5"
+        f2_note = "조건 셋만 맞았습니다 — 5개가 같은 날 겹치는지 다시 확인하세요."
     else:
         f2_key, f2_state = "none", "해당 없음"
         f2_note = ("200일선 위 — 바닥 반등 구간이 아닙니다." if (ma200 and not below) else
-                   (f"조건 {cnt}/4 — 아직 아닙니다." if ma200 else "200일선 데이터 부족"))
+                   (f"조건 {cnt}/5 — 아직 아닙니다." if ma200 else "200일선 데이터 부족"))
 
     f2_checks = [
         {"key": "ma200", "label": "200일선 아래", "ok": bool(below), "detail": ma200_detail},
@@ -571,6 +579,7 @@ def formula_judge(d):
         {"key": "bb", "label": "볼린저 하단", "ok": bb_ok,
          "detail": (bb_detail + (" · 하단 근접" if bb_ok else " · 밴드 안쪽") if pctb is not None else "볼린저 데이터 부족")},
         {"key": "volume", "label": "거래량 2배↑", "ok": hit2, "detail": vol_detail},
+        {"key": "candle", "label": "당일 양봉 마감", "ok": candle_ok, "detail": f"오늘 {d.get('candle') or '–'}"},
     ]
 
     sell = {
@@ -612,22 +621,24 @@ def theme_rank_info(themes, stocks):
 
 
 def formula3_judge(s, w_rsi, theme_entries):
-    """공식 3 — 주봉+일봉 과매도 반등형 (사용자 확정, 2026-12-19).
+    """공식 3 — 주봉+일봉 과매도 반등형 (사용자 확정, 2026-12-19 · 2026-12-24 강화).
 
-    ① 주봉 RSI(14) 50 이하  ② 일봉 RSI(14) 40 이하  ③ 테마 대장주 또는 테마 내 시가총액 Top2
-    ④ 거래량 0.8배↑(꾸준함 · 오늘 또는 최근 3거래일)  ⑤ 당일 양봉 마감
+    ① 주봉 RSI(14) 40 이하  ② 일봉 RSI(14) 40 이하  ③ 테마 대장주 또는 테마 내 시가총액 Top2
+    ④ 거래량 2배↑(최근 3거래일 최대 2.0배 이상 또는 오늘 2.0배 이상)  ⑤ 당일 양봉 마감
     5개가 같은 날 겹치면 hit("딱 맞음"), 하나만 빠지면 wait, 3개면 near.
-    2026-12-23 사용자 확정으로 일봉 RSI 35→40, 거래량 1.5배→0.8배(꾸준함)로 완화.
+    변천: 2026-12-23 일봉 RSI 35→40, 거래량 1.5배→0.8배(꾸준함)로 완화 →
+          2026-12-24 백테스트(93종목 · 2025-10-14~2026-12-23) 결과대로 주봉 RSI 50→40,
+          거래량 0.8배→2배↑(최근 3거래일 최대)로 다시 조임.
     """
     drsi = s.get("rsi14")
     vol_ratio = s.get("vol_ratio")
     vol_max3 = s.get("vol_max3")
     bong = s.get("candle") == "양봉"
 
-    wrsi_ok = bool(w_rsi is not None and w_rsi <= 50)
+    wrsi_ok = bool(w_rsi is not None and w_rsi <= 40)
     drsi_ok = bool(drsi is not None and drsi <= 40)
-    vol_ok = bool((vol_ratio is not None and vol_ratio >= 0.8) or
-                  (vol_max3 is not None and vol_max3 >= 0.8))
+    vol_ok = bool((vol_ratio is not None and vol_ratio >= 2.0) or
+                  (vol_max3 is not None and vol_max3 >= 2.0))
 
     # ③ 테마 대장이거나 테마 내 시가총액 2위 이내인 테마가 하나라도 있으면 통과
     ok_entries = [e for e in theme_entries if e["role"] == "대장" or e["rank"] <= 2]
@@ -649,23 +660,23 @@ def formula3_judge(s, w_rsi, theme_entries):
 
     if vol_ratio is not None and vol_max3 is not None:
         vol_detail = (f"오늘 {vol_ratio}배 · 최근 3거래일 최대 {vol_max3}배" +
-                      (" — 0.8배 이상" if vol_ok else " — 0.8배 미만"))
+                      (" — 2배 이상" if vol_ok else " — 2배 미만"))
     elif vol_max3 is not None:
-        vol_detail = f"최근 3거래일 최대 {vol_max3}배" + (" — 0.8배 이상" if vol_ok else " — 0.8배 미만")
+        vol_detail = f"최근 3거래일 최대 {vol_max3}배" + (" — 2배 이상" if vol_ok else " — 2배 미만")
     elif vol_ratio is not None:
-        vol_detail = f"오늘 {vol_ratio}배" + (" — 0.8배 이상" if vol_ok else " — 0.8배 미만")
+        vol_detail = f"오늘 {vol_ratio}배" + (" — 2배 이상" if vol_ok else " — 2배 미만")
     else:
         vol_detail = "거래량 데이터 부족"
 
     checks = [
-        {"key": "wrsi", "label": "주봉 RSI 50 이하", "ok": wrsi_ok,
-         "detail": (f"주봉 RSI {w_rsi} — 50 이하" if wrsi_ok else
-                    (f"주봉 RSI {w_rsi} — 50 초과" if w_rsi is not None else "주봉 RSI 계산 불가"))},
+        {"key": "wrsi", "label": "주봉 RSI 40 이하", "ok": wrsi_ok,
+         "detail": (f"주봉 RSI {w_rsi} — 40 이하" if wrsi_ok else
+                    (f"주봉 RSI {w_rsi} — 40 초과" if w_rsi is not None else "주봉 RSI 계산 불가"))},
         {"key": "drsi", "label": "일봉 RSI 40 이하", "ok": drsi_ok,
          "detail": (f"일봉 RSI {drsi} — 40 이하" if drsi_ok else
                     (f"일봉 RSI {drsi} — 40 초과" if drsi is not None else "일봉 RSI 계산 불가"))},
         {"key": "top2", "label": "대장주·Top2", "ok": top2_ok, "detail": top2_detail},
-        {"key": "volume", "label": "거래량 0.8배↑(꾸준함)", "ok": vol_ok, "detail": vol_detail},
+        {"key": "volume", "label": "거래량 2배↑(최근 3거래일)", "ok": vol_ok, "detail": vol_detail},
         {"key": "candle", "label": "당일 양봉 마감", "ok": bong, "detail": f"오늘 {s.get('candle') or '–'}"},
     ]
     cnt = sum(1 for c in checks if c["ok"])
@@ -688,17 +699,17 @@ def formula3_judge(s, w_rsi, theme_entries):
         elif not vol_ok:
             f3_key, f3_state = "wait", "거래량 대기"
             f3_note = (f"주봉 RSI {w_rsi} · 일봉 RSI {drsi} · {top2_short} · 오늘 양봉은 맞는데 "
-                       f"거래량이 {vol_txt} — 0.8배 이상 꾸준히 받쳐주는 날이 진입 자리입니다.")
+                       f"거래량이 {vol_txt} — 최근 3거래일 안에 2배 이상 터지는 날이 진입 자리입니다.")
         elif not top2_ok:
             f3_key, f3_state = "wait", "Top2 밖"
             f3_note = (f"주봉 RSI {w_rsi} · 일봉 RSI {drsi} · 거래량 {vol_txt} · 오늘 양봉까지는 맞지만 "
                        f"{top2_detail} — 테마 대장·Top2만 통과시키는 기준이라 관찰만 하세요.")
         elif not drsi_ok:
             f3_key, f3_state = "wait", "일봉 RSI 대기"
-            f3_note = f"주봉 RSI는 {w_rsi}(50 이하)인데 일봉 RSI가 {drsi} — 40 이하로 식으면 다시 보세요."
+            f3_note = f"주봉 RSI는 {w_rsi}(40 이하)인데 일봉 RSI가 {drsi} — 40 이하로 식으면 다시 보세요."
         else:
             f3_key, f3_state = "wait", "주봉 RSI 대기"
-            f3_note = f"일봉 RSI는 {drsi}(40 이하)인데 주봉 RSI가 {w_rsi} — 50 이하로 내려오면 다시 보세요."
+            f3_note = f"일봉 RSI는 {drsi}(40 이하)인데 주봉 RSI가 {w_rsi} — 40 이하로 내려오면 다시 보세요."
     elif cnt == 3 and wrsi_ok and drsi_ok:
         f3_key, f3_state = "near", "근접 3/5"
         f3_note = "주봉·일봉 RSI는 겹쳤지만 조건 셋만 맞았습니다 — 5개가 같은 날 겹치는지 다시 확인하세요."
