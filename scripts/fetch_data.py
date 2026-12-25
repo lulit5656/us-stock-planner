@@ -739,12 +739,13 @@ def golden_zone(d):
         return False, "200일선 계산 불가(상장 기간 짧음)"
     near = abs(price - ma200) / ma200 <= 0.03 and price >= ma200 * 0.97
     dip = bool(rsi is not None and 35 <= rsi <= 45 and price > ma200)
+    # 2026-12-25: 8년 백테스트에서 이 구간은 기준선 수준(잡음)으로 판정 → 문구에서 '매수 구간' 강조를 뺀다(필드는 호환용 유지)
     if near and dip:
-        return True, "200일선 3% 이내 + RSI 35~45 눌림 — 골든존"
+        return True, "200일선 3% 이내 + RSI 35~45 눌림"
     if near:
-        return True, "200일선 3% 이내 — 골든존(매수 고려 구간)"
+        return True, "200일선 3% 이내"
     if dip:
-        return True, "200일선 위 + RSI 35~45 눌림 — 골든존"
+        return True, "200일선 위 + RSI 35~45 눌림"
     if price > ma200 * 1.10:
         return False, f"200일선보다 {(price/ma200-1)*100:.1f}% 위 — 눌림 대기"
     return False, f"200일선보다 {(price/ma200-1)*100:.1f}% — 아직 구간 아님"
@@ -882,12 +883,12 @@ def master_guide(d, price, gz=False):
         "note": "손절 -3.5% · 1차 익절 +4.5%(절반) · 2차 +9% · 분할 1차 40%/2차 30%/예비 30%",
     }
     if gz:
-        out["entry_note"] = "골든존 구간 — 한 번에 사지 말고 1차 40%만, 나머지는 200일선 이탈·반등 확인 후"
+        out["entry_note"] = "200일선 부근 — 한 번에 사지 말고 1차 40%만, 나머지는 200일선 이탈·반등 확인 후"
     elif ma200 and price > ma200 * 1.10:
         out["entry_note"] = (f"지금은 200일선보다 {(price/ma200-1)*100:.1f}% 위 — 추격 매수 대신 "
                              f"200일선 부근({ma200:,.2f}) 눌림 대기")
     elif ma200 and price >= ma200 * 0.97:
-        out["entry_note"] = "200일선 부근 — 골든존 분할 진입 가능 구간"
+        out["entry_note"] = "200일선 부근 — 분할 진입 참고 구간"
     elif ma200:
         out["entry_note"] = (f"200일선 아래({(price/ma200-1)*100:.1f}%) 하락 추세 — "
                              "반등(양봉·거래량) 확인 전에는 진입 금지, 관찰만")

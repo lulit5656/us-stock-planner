@@ -28,6 +28,11 @@
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  /* 2026-12-25: 골든존은 8년 백테스트에서 잡음(기준선 수준)으로 판정 → 데이터 문구에 남은 '골든존'을 중립 표현으로 바꾼다 */
+  const cleanNote = (t) => String(t == null ? '' : t)
+    .replace(/골든존\s*구간\s*—\s*/, '200일선 부근 — ')
+    .replace(/골든존\s*분할/, '분할')
+    .replace(/골든존/g, '200일선 부근');
 
   function stocksOf(market) {
     const m = state.data && state.data.markets[market];
@@ -425,7 +430,6 @@
     const stocks = m.stocks || {};
     const themes = m.themes || [];
     const list = Object.keys(stocks).map((k) => stocks[k]);
-    const gz = list.filter((s) => s.golden_zone).length;
     const f1n = list.filter((s) => s.f1 && s.f1.key === 'hit').length;
     const f1w = list.filter((s) => s.f1 && s.f1.key === 'wait').length;
     const f2n = list.filter((s) => s.f2 && s.f2.key === 'hit').length;
@@ -446,7 +450,7 @@
         '<div style="font-size:13.5px;font-weight:700;letter-spacing:-.2px">' +
           (hot ? hot.emoji + ' 오늘 ' + (state.market === 'us' ? '미장' : '국장') + '은 <span class="' + pctCls(hot.avg_change) + '">' + esc(hot.name) + ' ' + pct(hot.avg_change) + '</span>이 이끌었어요' : '테마 데이터 준비 중') +
         '</div>' +
-        '<div class="hint" style="margin-top:3px">상승 ' + upN + ' · 하락 ' + downN + ' · 골든존 ' + gz + '개 · 거래량 2배↑ ' + spikes + '개' +
+        '<div class="hint" style="margin-top:3px">상승 ' + upN + ' · 하락 ' + downN + ' · 거래량 2배↑ ' + spikes + '개' +
           (topS ? ' · 1위 ' + esc(topS.name) + ' ' + pct(topS.change_pct) : '') + '</div>' +
       '</div>';
 
@@ -456,7 +460,7 @@
              hot ? pct(hot.avg_change) + ' · ↑' + hot.up + ' ↓' + hot.down : '',
              href(state.market, 'theme', hot ? hot.id : '')) +
         card('🎯 매수후보 · 3대 공식', '① ' + (f1n + f1w) + ' · ② ' + (f2n + f2w) + ' · ③ ' + (f3n + f3w) + '개',
-             '딱 맞음 ①' + f1n + ' · ②' + f2n + ' · ③' + f3n + ' · 골든존 ' + gz + '개', href(state.market, 'screen')) +
+             '딱 맞음 ①' + f1n + ' · ②' + f2n + ' · ③' + f3n + '개', href(state.market, 'screen')) +
         card('🔍 종목 검색', '종목·티커 검색', '한글 이름으로도 찾기', 'SEARCH') +
         card('⭐ 관심종목', watched.length + '개 담김',
              watched.length ? watched[0].name + ' ' + pct(watched[0].change_pct) : '별을 눌러 담아두세요',
@@ -499,7 +503,6 @@
       rows +
       '<div class="card" style="margin-top:10px">' +
         '<h3>📌 이 화면 쓰는 법</h3>' +
-        '<div class="kv"><span class="k">골든존</span><span class="v">200일선 ±3% 또는 RSI 35~45 눌림</span></div>' +
         '<div class="kv"><span class="k">공식 ①·②·③</span><span class="v">200일선 돌파·지지 / 바닥 반등 단타 / 주봉+일봉 과매도</span></div>' +
         '<div class="kv"><span class="k">4중 필터</span><span class="v">추세 · RSI · 거래량/양봉 · 손익비</span></div>' +
         '<div class="kv"><span class="k">볼린저밴드</span><span class="v">20일선 ±2표준편차 (상단 돌파=과열, 하단 근접=반등 자리)</span></div>' +
@@ -674,7 +677,7 @@
 
     html += '<div class="card"><h3>📊 환율 지표</h3>' +
       '<div class="kv"><span class="k">현재 / 전일</span><span class="v">' + moneyFx(it.price) + ' / ' + moneyFx(it.prev_close) + '</span></div>' +
-      '<div class="kv"><span class="k">200일선 (골든선)</span><span class="v">' + moneyFx(it.ma200) +
+      '<div class="kv"><span class="k">200일선</span><span class="v">' + moneyFx(it.ma200) +
         (dist != null ? ' (' + (dist > 0 ? '+' : '') + dist + '%)' : '') + '</span></div>' +
       '<div class="kv"><span class="k">60일선 / 20일선</span><span class="v">' + moneyFx(it.ma60) + ' / ' + moneyFx(it.ma20) + '</span></div>' +
       '<div class="kv"><span class="k">RSI(14)</span><span class="v">' + (it.rsi14 == null ? '–' : it.rsi14) +
@@ -772,7 +775,7 @@
       '<div class="kv"><span class="k">한 돈(3.75g)</span><span class="v">' + num0(it.price_don) + '원</span></div>' +
       '<div class="kv"><span class="k">국제 시세</span><span class="v">' + goldOz(it.price_oz) + '/oz ' +
         '<span class="' + pctCls(it.oz_change_pct) + '">' + pct(it.oz_change_pct) + '</span> · 환율 ' + num0(it.usdkrw) + '원</span></div>' +
-      '<div class="kv"><span class="k">200일선 (골든선)</span><span class="v">' + num0(it.ma200) +
+      '<div class="kv"><span class="k">200일선</span><span class="v">' + num0(it.ma200) +
         (dist != null ? ' (' + (dist > 0 ? '+' : '') + dist + '%)' : '') + '</span></div>' +
       '<div class="kv"><span class="k">60일선 / 20일선</span><span class="v">' + num0(it.ma60) + ' / ' + num0(it.ma20) + '</span></div>' +
       '<div class="kv"><span class="k">RSI(14)</span><span class="v">' + (it.rsi14 == null ? '–' : it.rsi14) +
@@ -1036,7 +1039,7 @@
       '<button class="backbtn" data-go="' + href(state.market, 'home') + '">‹</button>' +
       '<div><h2>' + t.emoji + ' ' + esc(t.name) + '</h2>' +
       '<div class="ph-sub">평균 <b class="' + pctCls(t.avg_change) + '">' + pct(t.avg_change) + '</b> · ↑' + t.up + ' ↓' + t.down +
-      ' · 골든존 ' + t.golden_count + '개</div></div></div>';
+      '</div></div></div>';
 
     if (lead) {
       html += '<button class="leader-card" style="width:100%;text-align:left" data-go="' + href(state.market, 'stock', lead.symbol) + '">' +
@@ -1046,7 +1049,6 @@
         '<div class="ch ' + pctCls(lead.change_pct) + '">' + pct(lead.change_pct) +
           ' <span style="opacity:.6;font-weight:600">(' + money(lead.price - (lead.price / (1 + lead.change_pct / 100)), lead.currency) + ')</span></div>' +
         '<div class="chips">' +
-          (lead.golden_zone ? '<span class="chip gz">🟡 골든존</span>' : '') +
           '<span class="chip">' + esc(lead.verdict) + '</span>' +
           '<span class="chip">RSI ' + (lead.rsi14 == null ? '–' : lead.rsi14) + '</span>' +
         '</div>' +
@@ -1060,7 +1062,9 @@
       return rowHtml(s || r, { role: r.role, theme: t });
     }).join('') + '</div>';
     html += '<div class="card"><h3>💡 이 테마 보는 법</h3><div class="hint">' +
-      '대장주가 먼저 움직이고 관련주가 따라오는 경우가 많아요. 대장주가 200일선 위에서 눌림(RSI 35~50)을 주는지 먼저 보고, 관련주는 대장주보다 뒤늦게 반응하니 골든존 배지가 뜬 종목을 눈여겨보세요.</div></div>';
+      '대장주가 <b>20일 고점을 거래량 1.5배↑로 돌파</b>하며 20일선&gt;60일선&gt;200일선 정배열이면 추세 돌파 자리(8년 +0.29%), ' +
+      '정배열에서 <b>RSI 35~50 눌림 + 양봉</b>이면 눌림 자리(8년 +0.22%)로 봅니다. ' +
+      '관련주는 3대 공식과 4중 필터 4/4로 확인하세요.</div></div>';
     return html;
   }
 
@@ -1101,12 +1105,16 @@
         ? '반등 시 200일선 <b>' + money(ma, cur) + '</b>' + (kw ? ' (' + esc(kw) + ')' : '') + ' 근처 매도'
         : '200일선 <b>' + money(ma, cur) + '</b>' + (kw ? ' (' + esc(kw) + ')' : '') + ' 이탈하면 손절';
     }
+    const bt = mode === 'f1' ? '📊 8년 백테스트: 단독 +0.17% · 가짜상승 경고 제외 시 장기 우위(+0.25%)'
+      : (mode === 'f2' ? '📊 8년 백테스트: 최근 2년 강점(+0.69%) · 8년 장기 약세(참고, +0.06%)'
+        : '📊 8년 백테스트: 8년 상위(+0.23%) · 표본 주의(2년 45건·8년 228건)');
     return '<div class="fxb"><div class="fxb-h"><b>' + title + '</b>' +
       '<span class="chip ' + (f.key === 'hit' ? 'buy' : (f.key === 'out' ? 'avoid' : 'watch')) + '">' + esc(f.state) + '</span></div>' +
       (f.checks || []).map((c) => '<div class="filter-row"><span class="fmark ' + (c.ok ? 'ok' : 'no') + '">' +
         (c.ok ? '✓' : '·') + '</span><div class="ftext"><b>' + esc(c.label) + '</b>' +
         '<div class="d">' + esc(c.detail) + '</div></div></div>').join('') +
       '<div class="hint" style="margin-top:8px">' + esc(f.note || '') + '</div>' +
+      '<div class="hint" style="margin-top:4px">' + esc(bt) + '</div>' +
       '<div class="cand-sell" style="margin-top:8px">🎯 ' + sellLine + '</div>' +
     '</div>';
   }
@@ -1140,8 +1148,7 @@
       '<div class="rname">' +
         '<div class="n1">' + (role ? '<span class="badge ' + (role === '대장' ? 'leader' : 'member') + '">' + role + '</span>' : '') +
           esc(s.name) + ' <span class="mini-dots">' + dots + '</span></div>' +
-        '<div class="n2">' + esc(s.symbol) +
-          (s.golden_zone ? ' · <span style="color:#b45309;font-weight:700">골든존</span>' : '') + '</div>' +
+        '<div class="n2">' + esc(s.symbol) + '</div>' +
         stockBadges(s) +
       '</div>' +
       '<div class="rprice">' +
@@ -1306,17 +1313,21 @@
     const rows = [
       ['📈 공식 1 · 200일선 위 추세 타기',
        '① 200일선 위 유지 ② 3일 내 거래량 2배↑ ③ 양봉 지지',
-       '매도: +4.5% 절반 → +9%, 손절 -3.5%'],
+       '매도: +4.5% 절반 → +9%, 손절 -3.5%',
+       '8년: 단독 +0.17% · 가짜상승 경고 제외 시 장기 우위(+0.25%)'],
       ['🎯 공식 2 · 200일선 아래 바닥 반등',
        '① 200일선 아래 ② 일봉 RSI 38 이하 ③ 볼린저 하단 ④ 3일 내 거래량 2배↑ ⑤ 당일 양봉 마감',
-       '매도: 200일선 근처'],
+       '매도: 200일선 근처',
+       '8년: 최근 2년 강점(+0.69%) · 8년 장기 약세(참고, +0.06%)'],
       ['📉 공식 3 · 주봉+일봉 겹침 반등',
        '① 주봉 RSI 40 이하 ② 일봉 RSI 40 이하 ③ 대장주·Top2 ④ 거래량 2배↑(최근 3거래일) ⑤ 양봉 마감',
-       '매도: 200일선 아래면 +5~8% 익절, 손절 -3~4%'],
+       '매도: 200일선 아래면 +5~8% 익절, 손절 -3~4%',
+       '8년: 8년 상위(+0.23%, PF 1.12) · 표본 주의(2년 45건·8년 228건)'],
     ];
     return '<details class="cheat" open><summary>📌 3대 공식 한눈에 — 조건·매도 기준</summary><div class="cheat-b">' +
       rows.map((r) => '<div class="cheat-row"><div class="cheat-t">' + r[0] + '</div>' +
-        '<div class="cheat-c">' + r[1] + '</div><div class="cheat-s">' + r[2] + '</div></div>').join('') +
+        '<div class="cheat-c">' + r[1] + '</div><div class="cheat-s">' + r[2] + '</div>' +
+        '<div class="cheat-bt" style="font-size:11px;color:#6b7280;margin-top:3px">📊 ' + r[3] + '</div></div>').join('') +
       '</div></details>';
   }
 
@@ -1327,7 +1338,8 @@
         '<div class="kv"><span class="k">② 힘</span><span class="v">최근 3거래일 안에 거래량 2배↑(주황 막대)</span></div>' +
         '<div class="kv"><span class="k">③ 확인</span><span class="v">오늘 양봉으로 막아서면 “딱 맞음”</span></div>' +
         '<div class="hint" style="margin-top:8px">200일선을 <b>음봉으로 깨고 내려간</b> 종목은 후보에서 빼고 아래 “200일선 이탈 · 관망”에 모았습니다. ' +
-        '매도·손절 기준은 200일선 가격입니다.</div></div>';
+        '매도·손절 기준은 200일선 가격입니다.</div>' +
+        '<div class="hint" style="margin-top:4px">📊 8년 백테스트(비용 후·단일 청산): 단독 +0.17% · <b>가짜상승 경고 제외 시 장기 우위</b>(+0.25%)</div></div>';
     }
     if (kind === 'f2') {
       return '<div class="card fxc"><h3>🎯 공식 ② 바닥 반등 단타</h3>' +
@@ -1337,7 +1349,8 @@
         '<div class="kv"><span class="k">④ 거래량</span><span class="v">오늘 또는 최근 3거래일 2배↑ 주황 막대</span></div>' +
         '<div class="kv"><span class="k">⑤ 확인</span><span class="v">오늘 양봉 마감</span></div>' +
         '<div class="hint" style="margin-top:8px">다섯 개가 같은 날 겹치면 <b>딱 맞음</b>, 하나만 빠지면 <b>거래량·RSI·볼린저·양봉 대기</b>로 구분했습니다. ' +
-        '매도 목표는 각 종목의 <b>200일선 가격</b>입니다. 2026-12-24 백테스트(93종목) 결과로 <b>당일 양봉</b> 조건을 더했습니다.</div></div>';
+        '매도 목표는 각 종목의 <b>200일선 가격</b>입니다. 2026-12-24 백테스트(93종목) 결과로 <b>당일 양봉</b> 조건을 더했습니다.</div>' +
+        '<div class="hint" style="margin-top:4px">📊 8년 백테스트(비용 후·단일 청산): 최근 2년 강점(+0.69%) · <b>8년 장기 약세(참고, +0.06%)</b></div></div>';
     }
     return '<div class="card fxc"><h3>📉 공식 ③ 주봉+일봉 과매도 반등형</h3>' +
       '<div class="kv"><span class="k">① 주봉 RSI</span><span class="v">주봉 RSI(14) 40 이하</span></div>' +
@@ -1346,31 +1359,8 @@
       '<div class="kv"><span class="k">④ 거래량</span><span class="v">오늘 또는 최근 3거래일 최대 2배 이상</span></div>' +
       '<div class="kv"><span class="k">⑤ 확인</span><span class="v">오늘 양봉 마감</span></div>' +
       '<div class="hint" style="margin-top:8px">다섯 개가 같은 날 겹치면 <b>딱 맞음</b>, 하나만 빠지면 <b>대기</b>, 주봉·일봉 RSI가 겹치고 셋이면 <b>근접</b>입니다. ' +
-      '주봉·일봉이 함께 과매도라도 200일선 아래 종목이 많으니 욕심내지 말고 <b>짧게 익절(+5~8%)·손절(-3.5%)</b>로 끊는 자리입니다.</div></div>';
-  }
-
-  function findCatchup(m) {
-    const out = [];
-    const seen = {};
-    (m.themes || []).forEach((t) => {
-      const leadRef = (t.stocks || []).find((x) => x.role === '대장');
-      if (!leadRef) return;
-      const lead = m.stocks[leadRef.symbol] || leadRef;
-      if (lead.change_pct == null || lead.change_pct < 1.5) return;
-      (t.stocks || []).forEach((x) => {
-        if (x.role === '대장' || seen[x.symbol]) return;
-        const s = m.stocks[x.symbol];
-        if (!s || s.change_pct == null) return;
-        const gap = lead.change_pct - s.change_pct;
-        if (gap < 1.5) return;
-        const okPos = s.golden_zone || (s.ma200_dist_pct != null && s.ma200_dist_pct >= -3) || (s.rsi14 != null && s.rsi14 <= 50);
-        if (!okPos) return;
-        seen[x.symbol] = true;
-        out.push({ s, gap, t, lead });
-      });
-    });
-    out.sort((a, b) => b.gap - a.gap);
-    return out;
+      '주봉·일봉이 함께 과매도라도 200일선 아래 종목이 많으니 욕심내지 말고 <b>짧게 익절(+5~8%)·손절(-3.5%)</b>로 끊는 자리입니다.</div>' +
+      '<div class="hint" style="margin-top:4px">📊 8년 백테스트(비용 후·단일 청산): 8년 상위(+0.23%, PF 1.12) · <b>표본 주의</b>(2년 45건·8년 228건)</div></div>';
   }
 
   function viewScreen() {
@@ -1430,15 +1420,6 @@
         ' · 📉 주봉+일봉 과매도 <b>' + f3c + '</b>종목 (딱 맞음 ' + b.f3hit.length + ')' +
         ' · 🚫 이탈·관망 ' + b.f1out.length + '종목</div></div>';
 
-      const catchup = findCatchup(m);
-      if (catchup.length) {
-        html += '<div class="sec-title"><h2>🔥 대장주 따라잡기</h2><small>대장 +1.5%↑ · 덜 오른 후발주</small></div>';
-        html += '<div class="candlist">' + catchup.slice(0, 5).map((c) => {
-          const mode = (c.s.ma200_dist_pct != null && c.s.ma200_dist_pct < 0) ? 'f2' : 'f1';
-          return candCard(c.s, mode);
-        }).join('') + '</div>';
-      }
-
       const top = 8;
       html += fxSection('🎯 바닥 반등 단타 · 딱 맞음', '200일선 아래 반등 자리', b.f2hit, 'f2',
         '다섯 조건이 겹친 종목은 없습니다.', 0);
@@ -1455,24 +1436,20 @@
       html += fxSection('⏳ 주봉+일봉 과매도 · 대기', '하나만 빠진 근접 후보', b.f3wait, 'f3',
         '없습니다.', top);
 
-      const cands = list.filter((s) => s.filter_count >= 3)
-        .sort((a, c) => (c.filter_count - a.filter_count) || (c.golden_zone - a.golden_zone) || (c.change_pct - a.change_pct));
-      const gz = list.filter((s) => s.golden_zone);
-      html += '<div class="sec-title"><h2>🎯 기존 4중 필터 통과</h2><small>3개 이상 ' + cands.length + '종목</small></div>';
+      const cands = list.filter((s) => (s.filter_count || 0) >= 4)
+        .sort((a, c) => (c.change_pct - a.change_pct));
+      html += '<div class="sec-title"><h2>🎯 4중 필터 4/4 통과</h2><small>참고 · ' + cands.length + '종목</small></div>';
       html += cands.length
         ? '<div class="card">' + cands.map((s) => rowHtml(s)).join('') + '</div>'
-        : '<div class="empty">지금은 3개 이상 통과한 종목이 없습니다.<br>급등장에서는 쉬는 것도 전략입니다.</div>';
-      html += '<div class="sec-title"><h2>🟡 골든존 종목</h2><small>' + gz.length + '개</small></div>' +
-        (gz.length ? '<div class="card">' + gz.map((s) => rowHtml(s)).join('') + '</div>'
-          : '<div class="empty">골든존 종목이 없습니다.</div>');
+        : '<div class="empty" style="font-size:12px">지금은 4개를 모두 통과한 종목이 없습니다.<br>급등장에서는 쉬는 것도 전략입니다.</div>';
     }
 
-    html += '<div class="card"><h3>📌 4중 필터 기준 (기존)</h3>' +
+    html += '<div class="card"><h3>📌 4중 필터 기준 (참고)</h3>' +
       '<div class="kv"><span class="k">① 추세·바닥</span><span class="v">200일선 위 + 20일선 &gt; 60일선</span></div>' +
       '<div class="kv"><span class="k">② RSI</span><span class="v">35~50 눌림 (과열 추격 금지)</span></div>' +
       '<div class="kv"><span class="k">③ 거래량·양봉</span><span class="v">20일 평균 80% 이상 + 양봉</span></div>' +
       '<div class="kv"><span class="k">④ 손익비</span><span class="v">200일선 손절폭 6% 이내 + 52주 고점 여유</span></div>' +
-      '<div class="hint" style="margin-top:8px">4개를 모두 통과해야 “매수 후보”. 3대 공식은 이 위에 얹은 진입 타이밍 규칙입니다.</div>' +
+      '<div class="hint" style="margin-top:8px">4개를 모두 통과해야 “매수 후보”. 8년 백테스트에서 3/4는 기준선 수준이라 <b>4/4만 참고로</b> 보여 줍니다(2년 +0.45% · 8년 +0.11%). 3대 공식은 이 위에 얹은 진입 타이밍 규칙입니다.</div>' +
     '</div>';
     return html;
   }
@@ -1888,7 +1865,7 @@
     if (!an.available) {
       return h + '<div class="notice" style="margin-top:8px"><div style="font-weight:800">' +
         esc(an.note || '목표가 집계 없음') + '</div><div style="margin-top:4px">' +
-        '국장 중소형주는 증권사 목표가 집계가 없어요. 아래 차트의 200일선·골든존과 4중 필터로만 판단하세요.</div></div></div>';
+        '국장 중소형주는 증권사 목표가 집계가 없어요. 아래 차트의 200일선과 3대 공식·4중 필터로만 판단하세요.</div></div></div>';
     }
     const mean = an.mean;
     const lo = an.low;
@@ -1994,7 +1971,6 @@
       '<div class="sh-krw">' + (cur === 'KRW' ? '전일 ' + money(s.prev_close, cur) + ' · ' + kst : krwApprox(s.price, cur) + ' · ' + kst) + '</div>' +
       '<div class="sh-tags">' + (s.themes || []).map((t) =>
         '<span class="tag" data-go="' + href(s.market, 'theme', t.id) + '">' + t.emoji + ' ' + esc(t.name) + ' · ' + esc(t.role) + '</span>').join('') +
-        (s.golden_zone ? '<span class="tag" style="background:#fff7e6;color:#b45309">🟡 골든존</span>' : '') +
         detailTags(s) +
       '</div>' +
       '<div class="range52"><div class="lbl"><span>52주 최저 ' + money(s.low52, cur) + '</span><span>52주 최고 ' + money(s.high52, cur) + '</span></div>' +
@@ -2029,7 +2005,7 @@
         '<div class="seg"><button class="chart-tab on" data-chart="day">일봉</button><button class="chart-tab" data-chart="week">주봉</button></div>' +
         '<div class="toggles">' +
           '<button class="tg on" data-tg="ma">200일선</button>' +
-          '<button class="tg on" data-tg="zone">골든존</button>' +
+          '<button class="tg on" data-tg="zone">200일선 밴드</button>' +
           '<button class="tg bb' + (chartState.bb ? ' on' : '') + '" data-tg="bb">볼린저밴드</button>' +
           '<button class="tg rsi' + (chartState.rsi ? ' on' : '') + '" data-tg="rsi">RSI</button>' +
         '</div>' +
@@ -2037,7 +2013,7 @@
       '<div id="chart"></div>' +
       '<div class="legend" id="chartLegend">불러오는 중…</div>' +
       '<div class="legend rsi-legend" id="rsiLegend"' + (chartState.rsi ? '' : ' hidden') + '>RSI(14) 불러오는 중…</div>' +
-      '<div class="chart-note">🟠 200일선(골든선) · 🟡 골든존 = 200일선 ±3% 밴드 · 🟣 볼린저밴드 = 20일선 ±2표준편차 · ' +
+      '<div class="chart-note">🟠 200일선 · 🟡 200일선 ±3% 밴드(차트 표시용) · 🟣 볼린저밴드 = 20일선 ±2표준편차 · ' +
         '아래 거래량 막대는 <b style="color:#f97316">주황색</b>이면 20일 평균 2배 이상 급증한 날입니다. ' +
         '<b style="color:#e0342b">RSI 70</b>은 과열, <b style="color:#1673e6">RSI 30</b>은 과매도 기준선이고, ' +
         '주봉은 200일선을 40주선·RSI는 주봉 14주 기준으로 환산합니다.</div>' +
@@ -2045,13 +2021,13 @@
 
     // 4중 필터
     html += '<div class="card">' +
-      '<h3>🎯 4중 교차 필터 판정</h3>' +
+      '<h3>🎯 4중 필터 판정 (참고)</h3>' +
       '<div class="verdict ' + esc(s.tone) + '"><span class="v1">' + esc(s.verdict) + '</span>' +
         '<span class="v2">' + s.filter_count + '/4 통과</span></div>' +
       (s.filters || []).map((f) =>
         '<div class="filter-row"><span class="fmark ' + (f.ok ? 'ok' : 'no') + '">' + (f.ok ? '✓' : '·') + '</span>' +
         '<div class="ftext"><b>' + esc(f.label) + '</b><div class="d">' + esc(f.detail) + '</div></div></div>').join('') +
-      '<div class="hint" style="margin-top:8px">' + esc(s.golden_note || '') + '</div>' +
+      '<div class="hint" style="margin-top:8px">200일선 대비 ' + (s.ma200_dist_pct == null ? '–' : ((s.ma200_dist_pct > 0 ? '+' : '') + s.ma200_dist_pct + '%')) + ' · 4중 필터는 4/4 통과만 참고로 봅니다.</div>' +
     '</div>';
 
     // 3대 매매 공식 (사용자 지정)
@@ -2092,8 +2068,8 @@
         '<div class="gg t2"><div class="k">2차 목표 (+9%)</div><div class="v">' + money(g.t2, cur) + '</div></div>' +
       '</div>' +
       '<div class="hint" style="margin-top:10px">' + esc(g.note || '') + '</div>' +
-      (g.entry_note ? '<div class="hint" style="margin-top:4px">📍 ' + esc(g.entry_note) + '</div>' : '') +
-      '<div class="kv" style="margin-top:8px"><span class="k">200일선(골든선)</span><span class="v">' +
+      (g.entry_note ? '<div class="hint" style="margin-top:4px">📍 ' + esc(cleanNote(g.entry_note)) + '</div>' : '') +
+      '<div class="kv" style="margin-top:8px"><span class="k">200일선</span><span class="v">' +
         money(s.ma200, cur) + (s.ma200_dist_pct != null ? ' (' + (s.ma200_dist_pct > 0 ? '+' : '') + s.ma200_dist_pct + '%)' : '') + '</span></div>' +
       '<div class="kv"><span class="k">20일선 / 60일선</span><span class="v">' + money(s.ma20, cur) + ' / ' + money(s.ma60, cur) + '</span></div>' +
       '<div class="kv"><span class="k">RSI(14)</span><span class="v">' + (s.rsi14 == null ? '–' : s.rsi14) + '</span></div>' +
@@ -2132,13 +2108,13 @@
       '</div>' +
       '<div class="card"><h3>계산 방식</h3>' +
       '<div class="kv"><span class="k">200일선</span><span class="v">일봉 종가 200개 단순평균</span></div>' +
-      '<div class="kv"><span class="k">골든존</span><span class="v">200일선 ±3% 또는 RSI 35~45 & 200일선 위</span></div>' +
+      '<div class="kv"><span class="k">200일선 밴드</span><span class="v">200일선 ±3% (차트 표시용 · 매수 신호 아님)</span></div>' +
       '<div class="kv"><span class="k">4중 필터</span><span class="v">추세 · RSI · 거래량/양봉 · 손익비</span></div>' +
       '<div class="kv"><span class="k">볼린저밴드</span><span class="v">20일 단순평균 ±2표준편차(모집단)</span></div>' +
       '<div class="kv"><span class="k">거래량 배수</span><span class="v">오늘 거래량 ÷ 직전 20일 평균 · 2배 이상 = 급증</span></div>' +
-      '<div class="kv"><span class="k">공식 ①</span><span class="v">200일선 위 + 3일 내 거래량 2배↑ + 양봉 지지</span></div>' +
-      '<div class="kv"><span class="k">공식 ②</span><span class="v">200일선 아래 + RSI≤38 + 볼린저 하단 + 거래량 2배↑ + 당일 양봉</span></div>' +
-      '<div class="kv"><span class="k">공식 ③</span><span class="v">주봉 RSI≤40 + 일봉 RSI≤40 + 테마 대장·시총 Top2 + 거래량 2배↑(3일) + 양봉</span></div>' +
+      '<div class="kv"><span class="k">공식 ①</span><span class="v">200일선 위 + 3일 내 거래량 2배↑ + 양봉 지지 · 8년 단독 +0.17%, 가짜상승 경고 제외 시 장기 우위(+0.25%)</span></div>' +
+      '<div class="kv"><span class="k">공식 ②</span><span class="v">200일선 아래 + RSI≤38 + 볼린저 하단 + 거래량 2배↑ + 당일 양봉 · 최근 2년 강점(+0.69%) · 8년 장기 약세(참고, +0.06%)</span></div>' +
+      '<div class="kv"><span class="k">공식 ③</span><span class="v">주봉 RSI≤40 + 일봉 RSI≤40 + 테마 대장·시총 Top2 + 거래량 2배↑(3일) + 양봉 · 8년 상위(+0.23%) · 표본 주의(2년 45건·8년 228건)</span></div>' +
       '<div class="kv"><span class="k">200일선 이탈</span><span class="v">음봉으로 200일선을 깨고 내려온 종목 = 관망</span></div>' +
       '<div class="kv"><span class="k">CMF(20일)</span><span class="v">자금흐름 합 ÷ 거래량 합 · -1~+1</span></div>' +
       '<div class="kv"><span class="k">목표가</span><span class="v">야후 집계 애널리스트 평균 (없으면 표기 안 함)</span></div>' +
@@ -2602,7 +2578,7 @@
       const label = mk === 'us' ? '🇺🇸 미국장' : (mk === 'kr' ? '🇰🇷 국장' : '💱 환율·금');
       html += '<div class="market-sep">' + label + ' · ' + all.length + '</div>';
       html += list.map((s) => '<button class="row" style="width:100%;text-align:left" data-search-pick="' + esc(s.fx ? s.code : s.symbol) + '">' +
-        '<div class="rname"><div class="n1">' + esc(s.name) + (s.golden_zone ? ' <span class="chip gz">골든존</span>' : '') +
+        '<div class="rname"><div class="n1">' + esc(s.name) +
           (s.fx ? ' <span class="chip ' + fxSignalCls(fxSignalOf(s).key) + '">' + esc(fxSignalOf(s).label) + '</span>' : '') + '</div>' +
         '<div class="n2">' + esc(s.fx ? (s.unit + ' · ' + s.symbol) : s.symbol) + ' · ' +
           esc(s.fx ? (isGold(s) ? '금' : '환율') : (s.sector || (mk === 'us' ? '미국' : '한국'))) + '</div></div>' +
