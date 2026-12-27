@@ -221,6 +221,7 @@
   /* ── footer ───────────────────────────── */
   footer{margin-top:14px}
   .notice{
+    margin:0 0 14px;
     border:1px solid var(--line);border-radius:14px;background:var(--card);
     background:color-mix(in srgb, var(--card) 70%, transparent);
     padding:12px 13px;font-size:10.8px;line-height:1.65;color:var(--muted);letter-spacing:-.005em;
@@ -273,6 +274,12 @@
     <div class="chips" id="chips" role="group" aria-label="카테고리 필터"></div>
   </div>
 
+  <div class="notice">
+    <b>안내</b>
+    <p>이 포스팅은 네이버 쇼핑 커넥트 활동의 일환으로, 판매 발생 시 수수료를 제공받습니다.</p>
+    <p>이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.</p>
+  </div>
+
   <div class="listhead"><span id="count">불러오는 중…</span><span id="updated"></span></div>
   <ul class="list" id="list" aria-live="polite"></ul>
 
@@ -284,11 +291,6 @@
   </div>
 
   <footer>
-    <div class="notice">
-      <b>안내</b>
-      <p>이 포스팅은 네이버 쇼핑 커넥트 활동의 일환으로, 판매 발생 시 수수료를 제공받습니다.</p>
-      <p>이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.</p>
-    </div>
     <p class="stamp" id="stamp">© 알쓸도집</p>
   </footer>
 
@@ -378,7 +380,7 @@
     var num = esc(p.reel || "");
     if (p.image) {
       return '<span class="thumb">' +
-        '<img src="' + esc(p.image) + '" alt="" width="66" height="66" loading="lazy" decoding="async">' +
+        '<img src="' + esc(p.image) + '" alt="" width="66" height="66" decoding="async">' +
         '<b class="num">' + num + "</b></span>";
     }
     return '<span class="thumb is-plain"><b class="num">' + num + "</b></span>";
